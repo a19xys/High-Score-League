@@ -11,6 +11,7 @@ const {
 const { persistRemoteImportProvenance } = require("../src/remote-pack-import");
 
 const PACK_ID = "space-invaders-s1-w1-r1";
+const LEGACY_PACK_ID = "space-invaders-legacy-r1";
 const ARTIFACT_SHA = "a".repeat(64);
 const MANIFEST_SHA = "b".repeat(64);
 
@@ -62,6 +63,25 @@ test("receipt rejects malformed, wrong-pack and schema-extended values", () => {
   }
 });
 
+test("remote provenance accepts an artifact-verified legacy revision without a competition manifest", async () => {
+  await withTempDir(async (userDataDir) => {
+    const config = { userDataDir };
+    await writePackProvenanceReceipt(config, {
+      artifactSha256: ARTIFACT_SHA,
+      artifactSizeBytes: 1234,
+      competitionManifestSha256: null,
+      importedAt: "2026-08-25T10:00:00.000Z",
+      packId: LEGACY_PACK_ID,
+    });
+    assert.equal(readPackProvenanceReceipt(config, LEGACY_PACK_ID, {
+      competitionManifestSha256: null,
+    }).ok, true);
+    assert.equal(readPackProvenanceReceipt(config, LEGACY_PACK_ID, {
+      competitionManifestSha256: MANIFEST_SHA,
+    }).ok, false);
+  });
+});
+
 test("verified remote install persists receipt; already-installed never grants it", async () => {
   const writes = [];
   const options = {
@@ -91,6 +111,25 @@ test("verified remote install persists receipt; already-installed never grants i
   );
   assert.equal(existing, null);
   assert.equal(writes.length, 1);
+
+  const legacyWrites = [];
+  const legacy = await persistRemoteImportProvenance(
+    {
+      ...options,
+      verifyCompetitionManifestImpl: async () => {
+        throw Object.assign(new Error("missing manifest"), { code: "missing_manifest" });
+      },
+      writePackProvenanceReceiptImpl: async (_config, value) => {
+        legacyWrites.push(value);
+        return { receipt: value, receiptPath: "legacy-receipt.json" };
+      },
+    },
+    descriptor,
+    { bytes: 1234 },
+    { ok: true, imported: true, alreadyInstalled: false, packDir: "installed-pack" },
+  );
+  assert.equal(legacy.receipt.competitionManifestSha256, null);
+  assert.equal(legacyWrites.length, 1);
 });
 
 test("manual importer modules do not own or create productive provenance", async () => {

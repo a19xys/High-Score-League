@@ -215,12 +215,19 @@ function deriveLibraryPackRevision(pack, capability, config) {
   const revisionManaged = isRevisionManagedPack(pack || {});
   let provenanceVerified = false;
   if (revisionManaged && pack?.packId && pack?.packDir) {
+    let manifestStateKnown = false;
+    let competitionManifestSha256 = null;
     try {
-      const manifestSha256 = sha256(fs.readFileSync(path.join(pack.packDir, COMPETITION_MANIFEST_FILENAME)));
+      competitionManifestSha256 = sha256(fs.readFileSync(path.join(pack.packDir, COMPETITION_MANIFEST_FILENAME)));
+      manifestStateKnown = true;
+    } catch (error) {
+      manifestStateKnown = error?.code === "ENOENT";
+    }
+    if (manifestStateKnown) {
       provenanceVerified = readPackProvenanceReceipt(config, pack.packId, {
-        competitionManifestSha256: manifestSha256,
+        competitionManifestSha256,
       }).ok;
-    } catch {}
+    }
   }
   const revision = derivePackRevisionStatus({
     capability,

@@ -413,6 +413,42 @@ test("product path descriptor→stream→import limpia el ZIP incluso con éxito
   });
 });
 
+test("product path finaliza una importación legacy verificada sin manifest competitivo", async () => {
+  await withTempDir(async (tempBaseDir) => {
+    const bytes = Buffer.from("official legacy artifact");
+    let fetches = 0;
+    const receipts = [];
+    const result = await executeRemotePackImport({
+      config: { supabaseUrl: "https://example.supabase.co" },
+      fetchImpl: async () => (++fetches === 1
+        ? new Response(JSON.stringify(descriptor(bytes)), { status: 200 })
+        : streamResponse([bytes])),
+      hslOrigin: HSL_ORIGIN,
+      importZip: async () => ({
+        alreadyInstalled: false,
+        imported: true,
+        ok: true,
+        packDir: "installed-pack",
+      }),
+      loadPackFromDirImpl: () => ({ loaded: true, errors: [], pack: { packId: PACK_ID } }),
+      packId: PACK_ID,
+      resolveSession: async () => session(),
+      tempBaseDir,
+      verifyCompetitionManifestImpl: async () => {
+        throw Object.assign(new Error("missing manifest"), { code: "missing_manifest" });
+      },
+      writePackProvenanceReceiptImpl: async (_config, value) => {
+        receipts.push(value);
+        return { receipt: value, receiptPath: "receipt.json" };
+      },
+    });
+    assert.equal(result.status, "imported", JSON.stringify(result));
+    assert.equal(result.provenance.receipt.competitionManifestSha256, null);
+    assert.equal(receipts.length, 1);
+    assert.deepEqual(await fsp.readdir(tempBaseDir), []);
+  });
+});
+
 test("product path traduce carreras, identidad y ZIP inválido sin excepciones crudas", async () => {
   await withTempDir(async (tempBaseDir) => {
     const bytes = Buffer.from("fake zip");

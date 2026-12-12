@@ -3459,6 +3459,45 @@ test("deep link ya instalado se resuelve por librarySnapshotAuthority y hace cer
   });
 });
 
+test("deep link reconoce como current una revisión oficial legacy con provenance de artifact", async () => {
+  await withTempDir(async (dir) => {
+    const packId = "space-invaders-legacy-r1";
+    const config = { hslOrigin: "https://high-score-league.example", userDataDir: path.join(dir, "userData") };
+    const libraryRoot = path.join(dir, "library");
+    const packDir = path.join(libraryRoot, "Space Invaders");
+    const protectedMame = {
+      ...validV2Pack().mame,
+      profiles: {
+        practice: { launchArgs: [] },
+        competition: { launchArgs: [], integrity: { version: 1, mameVersion: "0.287", dips: [] } },
+      },
+    };
+    const protectedCapture = {
+      ...validV2Pack().capture,
+      automatic: { version: 1, strategy: "fixture-v1" },
+    };
+    await writeValidV2PackDir(packDir, { capture: protectedCapture, mame: protectedMame, packId });
+    await writePackProvenanceReceipt(config, {
+      artifactSha256: "a".repeat(64),
+      artifactSizeBytes: 123,
+      competitionManifestSha256: null,
+      packId,
+    });
+    await setPackDirectory(config, libraryRoot);
+    setCompetitionAuthorityProvider({
+      getWeekCapability: () => ({ currentConclusive: true, publishedPackId: packId, weekId: "week-1" }),
+    });
+    try {
+      resetLibrarySnapshotAuthorityForTests();
+      const local = await inspectPackDeepLinkLocalState(packId, { config });
+      assert.equal(local.status, "already-current");
+    } finally {
+      setCompetitionAuthorityProvider(null);
+      resetLibrarySnapshotAuthorityForTests();
+    }
+  });
+});
+
 test("deep link clasifica old→target, target manual/verificado y dual local sin parsear packId", async () => {
   await withTempDir(async (dir) => {
     const config = { hslOrigin: "https://high-score-league.example", userDataDir: path.join(dir, "userData") };

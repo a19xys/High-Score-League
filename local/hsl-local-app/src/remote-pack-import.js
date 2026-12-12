@@ -321,16 +321,24 @@ async function persistRemoteImportProvenance(options, descriptor, download, impo
   if (!loaded.loaded || loaded.errors?.length > 0 || loaded.pack?.packId !== descriptor.packId) {
     throw failure("remote_error", "Installed pack identity could not be verified for provenance.");
   }
-  let manifest;
+  let competitionManifestSha256 = null;
   try {
-    manifest = await (options.verifyCompetitionManifestImpl || verifyCompetitionManifest)(loaded.pack);
-  } catch {
+    const manifest = await (options.verifyCompetitionManifestImpl || verifyCompetitionManifest)(loaded.pack);
+    competitionManifestSha256 = manifest.manifestSha256;
+  } catch (error) {
+    if (error?.code === "missing_manifest") {
+      competitionManifestSha256 = null;
+    } else {
+      throw failure("remote_error", "Installed competition manifest could not be verified for provenance.");
+    }
+  }
+  if (competitionManifestSha256 !== null && !/^[0-9a-f]{64}$/.test(competitionManifestSha256)) {
     throw failure("remote_error", "Installed competition manifest could not be verified for provenance.");
   }
   return (options.writePackProvenanceReceiptImpl || writePackProvenanceReceipt)(options.config, {
     artifactSha256: descriptor.artifact.sha256,
     artifactSizeBytes: download.bytes,
-    competitionManifestSha256: manifest.manifestSha256,
+    competitionManifestSha256,
     importedAt: options.importedAt,
     packId: descriptor.packId,
   });

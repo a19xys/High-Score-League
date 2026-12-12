@@ -29,7 +29,10 @@ function validatePackProvenanceReceipt(value, expected = {}) {
   }
   if (!SHA256_PATTERN.test(value.artifactSha256 || "")) errors.push("El receipt de provenance tiene artifactSha256 invalido.");
   if (!Number.isSafeInteger(value.artifactSizeBytes) || value.artifactSizeBytes <= 0) errors.push("El receipt de provenance tiene artifactSizeBytes invalido.");
-  if (!SHA256_PATTERN.test(value.competitionManifestSha256 || "")) errors.push("El receipt de provenance tiene competitionManifestSha256 invalido.");
+  if (value.competitionManifestSha256 !== null
+      && !SHA256_PATTERN.test(value.competitionManifestSha256 || "")) {
+    errors.push("El receipt de provenance tiene competitionManifestSha256 invalido.");
+  }
   if (typeof value.importedAt !== "string" || Number.isNaN(new Date(value.importedAt).getTime())) errors.push("El receipt de provenance tiene importedAt invalido.");
   for (const field of ["packId", "artifactSha256", "artifactSizeBytes", "competitionManifestSha256"]) {
     if (expected[field] !== undefined && value[field] !== expected[field]) errors.push(`El receipt de provenance no coincide en ${field}.`);
