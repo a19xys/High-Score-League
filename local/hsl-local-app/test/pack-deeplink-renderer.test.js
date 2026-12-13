@@ -83,6 +83,16 @@ test("diálogos deep-link son modales accesibles y tienen acciones de producto",
   assert.match(installed, /Pack actualizado/);
   assert.match(update, /Hay una nueva versión de Space Invaders/);
   assert.match(update, /Actualizar/);
+  for (const [status, message] of [
+    ["unsupported-pack-version", /Formato de pack incompatible/],
+    ["clean-install-required", /biblioteca nueva o vacía/],
+    ["revision-unknown", /Revisión sin confirmar/],
+  ]) {
+    const blocked = renderAppDialog({ activeDialog: { ...base, status } });
+    assert.match(blocked, message);
+    assert.doesNotMatch(blocked, /accept-pack-deeplink|Pack actualizado/);
+  }
+  assert.match(renderAppDialog({ activeDialog: { status: "verification-pending", type: "pack-deeplink-result" } }), /instalado sin verificar/);
   assert.match(library, /data-action="choose-pack-deeplink-library"/);
   assert.match(success, /Pack añadido/);
 });

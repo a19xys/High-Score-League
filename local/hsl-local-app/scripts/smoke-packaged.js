@@ -120,13 +120,22 @@ async function resolveRevisionFixture(tempDir, explicitPath = null) {
 async function waitForFile(filePath, timeoutMs = 120_000, child = null, output = null) {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
-    if (fs.existsSync(filePath)) return JSON.parse(await fsp.readFile(filePath, "utf8"));
-    if (child?.exitCode !== null) {
+    // Main writes this file twice. Only dom-ready proves that the renderer loaded.
+    if (fs.existsSync(filePath)) {
+      let report;
+      try { report = JSON.parse(await fsp.readFile(filePath, "utf8")); }
+      catch (error) {
+        if (!(error instanceof SyntaxError)) throw error; // A write may still be in progress.
+      }
+      if (report?.error || report?.packagedIntegrityQa?.ok === false) return report;
+      if (report?.phase === "renderer-ready" && report.rendererReady === true) return report;
+    }
+    if (child && child.exitCode !== null) {
       throw new Error(`La app empaquetada termino antes de readiness (exit ${child.exitCode}). ${output?.() || ""}`.trim());
     }
     await new Promise((resolve) => setTimeout(resolve, 100));
   }
-  throw new Error(`La app empaquetada no emitio readiness en ${timeoutMs} ms.`);
+  throw new Error(`La app empaquetada no emitio renderer-ready en ${timeoutMs} ms.`);
 }
 
 async function smokePackaged(options = {}) {
@@ -197,6 +206,9 @@ async function smokePackaged(options = {}) {
     }
     const revisionQa = integrityQa.revisionQa;
     if (!revisionQa?.ok || revisionQa.oldRevisionStatus !== "outdated"
+        || revisionQa.rejectedVersion !== "unsupported_pack_version"
+        || revisionQa.practiceOnlyUpdate !== "clean-install-required" || revisionQa.practiceOnlyDescriptorRequests !== 0
+        || revisionQa.competitionManifestSha256 !== revisionFixture.competitionManifestSha256
         || revisionQa.targetRevisionStatus !== "current" || !revisionQa.uniqueVisibleTarget
         || !revisionQa.finalPackDirPreserved || !revisionQa.provenanceVerified
         || revisionQa.practiceBefore !== true || revisionQa.competitionBefore !== false

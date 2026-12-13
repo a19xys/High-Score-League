@@ -18,6 +18,8 @@ const {
 const { isRemotePackId } = require("./pack-deeplink");
 const { atomicWriteJson } = require("./secure-session-storage");
 
+const { isRevisionManagedPack } = require("./pack-revision-status");
+
 const UPDATE_JOURNAL_SCHEMA_VERSION = 1;
 const UPDATE_STAGING_PREFIX = ".hsl-update-";
 const UPDATE_BACKUP_PREFIX = ".hsl-update-backup-";
@@ -81,14 +83,19 @@ async function writeJournal(config, journal, options = {}) {
 
 function validateJournal(value) {
   if (!value || typeof value !== "object" || Array.isArray(value)) return null;
-  if (value.schemaVersion !== UPDATE_JOURNAL_SCHEMA_VERSION || !TRANSACTION_ID_PATTERN.test(value.transactionId || "")) return null;
+  if (value.schemaVersion !== UPDATE_JOURNAL_SCHEMA_VERSION || typeof value.transactionId !== "string" || !TRANSACTION_ID_PATTERN.test(value.transactionId)) return null;
   if (!JOURNAL_PHASES.has(value.phase) || !isRemotePackId(value.oldPackId) || !isRemotePackId(value.targetPackId)) return null;
+  if (value.oldPackId === value.targetPackId) return null;
+  if (value.oldFingerprint !== undefined && (typeof value.oldFingerprint !== "string"
+      || !/^[0-9a-f]{64}:[0-9a-f]{64}$/.test(value.oldFingerprint))) return null;
   if (typeof value.weekId !== "string" || !value.weekId || typeof value.gameId !== "string" || !value.gameId) return null;
   if (!safeDirectChildName(value.packBasename) || value.packBasename.startsWith(".hsl-")) return null;
   if (value.stagingBasename !== `${UPDATE_STAGING_PREFIX}${value.transactionId}`) return null;
   if (value.backupBasename !== `${UPDATE_BACKUP_PREFIX}${value.transactionId}`) return null;
   if (typeof value.libraryKey !== "string" || !value.libraryKey) return null;
-  if (!/^[0-9a-f]{64}$/.test(value.artifactSha256 || "") || !/^[0-9a-f]{64}$/.test(value.manifestSha256 || "")) return null;
+  if (![value.artifactSha256, value.manifestSha256].every((digest) => (
+    typeof digest === "string" && /^[0-9a-f]{64}$/.test(digest)
+  ))) return null;
   if (!Number.isSafeInteger(value.artifactSizeBytes) || value.artifactSizeBytes <= 0) return null;
   if (typeof value.provenanceCreated !== "boolean" || typeof value.targetReceiptPreexisting !== "boolean") return null;
   if (![value.createdAt, value.updatedAt].every((date) => (
@@ -129,6 +136,7 @@ async function assertSafeTransactionPath(rootState, candidatePath, options = {})
 
 async function readInstalledIdentity(packDir, expected = {}) {
   const loaded = loadPackFromDir(packDir);
+  if (loaded.code === "unsupported_pack_version") throw updateError(loaded.code, "Formato de pack incompatible.");
   if (!loaded.loaded || loaded.errors?.length > 0 || !loaded.pack) {
     throw updateError("invalid_installation", "La instalación local no se puede verificar.");
   }
@@ -136,6 +144,9 @@ async function readInstalledIdentity(packDir, expected = {}) {
     if (value !== undefined && value !== null && loaded.pack[field] !== value) {
       throw updateError("revision_conflict", `La identidad local cambió en ${field}.`);
     }
+  }
+  if (!isRevisionManagedPack(loaded.pack)) {
+    throw updateError("clean_install_required", "Esta revisión requiere una instalación limpia.");
   }
   const [packJsonBytes, manifest] = await Promise.all([
     fsp.readFile(path.join(packDir, "pack.json")),
@@ -171,15 +182,39 @@ async function removeTransactionProvenance(config, journal) {
 async function safeRemoveTransactionDir(rootState, targetPath, prefix, expectedPackId = null) {
   const safe = await assertSafeTransactionPath(rootState, targetPath);
   if (!safeDirectChildName(path.basename(safe), prefix)) throw updateError("unsafe_update_path", "El prefijo de la carpeta transaccional no es válido.");
-  try {
-    await fsp.lstat(safe);
-    if (expectedPackId) await readInstalledIdentity(safe, { packId: expectedPackId });
-    await fsp.rm(safe, { recursive: true, force: true });
-    return true;
-  } catch (error) {
-    if (error?.code === "ENOENT") return false;
+  try { await fsp.lstat(safe); }
+  catch (error) {
+    if (error.code === "ENOENT") return false;
     throw error;
   }
+  if (expectedPackId) await readInstalledIdentity(safe, { packId: expectedPackId });
+  await fsp.rm(safe, { recursive: true, force: false });
+  return true;
+}
+
+async function assertCommittedTarget(config, journal, finalDir) {
+  const identity = await readInstalledIdentity(finalDir, {
+    packId: journal.targetPackId, gameId: journal.gameId, weekId: journal.weekId,
+  });
+  if (identity.manifest.manifestSha256 !== journal.manifestSha256 || !matchingProvenance(config, journal).ok) {
+    throw updateError("revision_conflict", "La instalación no coincide con el manifiesto y el recibo de la actualización.");
+  }
+}
+
+async function hasPendingPackUpdate(config, libraryKey, basename) {
+  const directory = journalDirectory(config);
+  let entries;
+  try { entries = await fsp.readdir(directory, { withFileTypes: true }); }
+  catch (error) { return error.code !== "ENOENT"; }
+  for (const entry of entries) {
+    if (!/^[0-9a-f]{24}\.json$/.test(entry.name)) continue;
+    if (!entry.isFile()) return true;
+    try {
+      const journal = validateJournal(JSON.parse(await fsp.readFile(path.join(directory, entry.name), "utf8")));
+      if (!journal || entry.name !== journal.transactionId + ".json" || (journal.libraryKey === libraryKey && journal.packBasename.toLowerCase() === basename.toLowerCase())) return true;
+    } catch { return true; }
+  }
+  return false;
 }
 
 async function removeJournal(config, transactionId) {
@@ -195,48 +230,55 @@ async function recoverOnePackUpdate(config, rawJournal, options = {}) {
   const stagingDir = await assertSafeTransactionPath(rootState, path.join(rootState.root, journal.stagingBasename));
   const backupDir = await assertSafeTransactionPath(rootState, path.join(rootState.root, journal.backupBasename));
 
-  const identity = async (target, expected) => {
-    try { return await readInstalledIdentity(target, expected); } catch { return null; }
-  };
-  const [finalOld, finalTarget, backupOld] = await Promise.all([
-    identity(finalDir, { packId: journal.oldPackId, weekId: journal.weekId, gameId: journal.gameId }),
-    identity(finalDir, { packId: journal.targetPackId, weekId: journal.weekId, gameId: journal.gameId }),
-    identity(backupDir, { packId: journal.oldPackId, weekId: journal.weekId, gameId: journal.gameId }),
-  ]);
-  const provenance = matchingProvenance(config, journal);
+  const ambiguous = { journal, status: "ambiguous-preserved" };
   const coreCommitted = ["core-committed", "post-commit-pending"].includes(journal.phase);
+  // Only an absent directory is free. Missing files inside it mean an unknown installation.
+  async function inspect(dir, packId) {
+    try { await fsp.lstat(dir); }
+    catch (error) {
+      if (error.code === "ENOENT") return null;
+      throw error;
+    }
+    const identity = await readInstalledIdentity(dir, { packId, gameId: journal.gameId, weekId: journal.weekId });
+    const matches = identity.pack.packId === journal.targetPackId
+      ? identity.manifest.manifestSha256 === journal.manifestSha256
+      : identity.pack.packId === journal.oldPackId && (!journal.oldFingerprint || identity.fingerprint === journal.oldFingerprint);
+    if (!matches) throw updateError("revision_conflict", "Identidad de recuperación no verificada.");
+    return identity;
+  }
+  let final, backup, stage;
+  try {
+    [final, backup, stage] = await Promise.all([
+      inspect(finalDir), inspect(backupDir, journal.oldPackId), inspect(stagingDir, journal.targetPackId),
+    ]);
+  } catch { return ambiguous; }
+  const receipt = matchingProvenance(config, journal);
+  if ((receipt.exists || journal.targetReceiptPreexisting) && !receipt.ok) return ambiguous;
+  const targetInstalled = final?.pack.packId === journal.targetPackId;
+  if (coreCommitted) {
+    if (!targetInstalled || !receipt.ok || stage) return ambiguous;
+    await options.onBookkeeping?.(journal, final.pack);
+    await assertCommittedTarget(config, journal, finalDir);
+    if (backup) {
+      await inspect(backupDir, journal.oldPackId);
+      await assertCommittedTarget(config, journal, finalDir);
+      await safeRemoveTransactionDir(rootState, backupDir, UPDATE_BACKUP_PREFIX, journal.oldPackId);
+    }
+    await removeJournal(config, journal.transactionId);
+    return { journal, pack: final.pack, status: "target-converged" };
+  }
 
-  if (finalOld && !backupOld) {
-    await safeRemoveTransactionDir(rootState, stagingDir, UPDATE_STAGING_PREFIX, journal.targetPackId).catch(() => false);
-    await removeJournal(config, journal.transactionId);
-    return { journal, status: "old-preserved" };
+  if (targetInstalled) {
+    if (!backup || stage) return ambiguous;
+    await fsp.rename(finalDir, stagingDir);
+  } else if (Boolean(final) === Boolean(backup)) {
+    return ambiguous;
   }
-  if (!finalOld && !finalTarget && backupOld) {
-    await fsp.rename(backupDir, finalDir);
-    await safeRemoveTransactionDir(rootState, stagingDir, UPDATE_STAGING_PREFIX, journal.targetPackId).catch(() => false);
-    await removeTransactionProvenance(config, journal);
-    await removeJournal(config, journal.transactionId);
-    return { journal, status: "old-restored" };
-  }
-  if (finalTarget && coreCommitted && provenance.ok) {
-    if (typeof options.onBookkeeping === "function") await options.onBookkeeping(journal, finalTarget.pack);
-    if (backupOld) await safeRemoveTransactionDir(rootState, backupDir, UPDATE_BACKUP_PREFIX, journal.oldPackId);
-    await safeRemoveTransactionDir(rootState, stagingDir, UPDATE_STAGING_PREFIX, journal.targetPackId).catch(() => false);
-    await removeJournal(config, journal.transactionId);
-    return { journal, pack: finalTarget.pack, status: "target-converged" };
-  }
-  if (finalTarget && backupOld && !coreCommitted) {
-    const rollbackDir = stagingDir;
-    const stagingExists = await identity(stagingDir, { packId: journal.targetPackId });
-    if (stagingExists) return { journal, status: "ambiguous-preserved" };
-    await fsp.rename(finalDir, rollbackDir);
-    await fsp.rename(backupDir, finalDir);
-    await removeTransactionProvenance(config, journal);
-    await safeRemoveTransactionDir(rootState, rollbackDir, UPDATE_STAGING_PREFIX, journal.targetPackId);
-    await removeJournal(config, journal.transactionId);
-    return { journal, status: "target-rolled-back" };
-  }
-  return { journal, status: "ambiguous-preserved" };
+  if (backup) await fsp.rename(backupDir, finalDir);
+  if (stage || targetInstalled) await safeRemoveTransactionDir(rootState, stagingDir, UPDATE_STAGING_PREFIX, journal.targetPackId);
+  await removeTransactionProvenance(config, journal);
+  await removeJournal(config, journal.transactionId);
+  return { journal, status: targetInstalled ? "target-rolled-back" : backup ? "old-restored" : "old-preserved" };
 }
 
 async function recoverPackUpdates(config, options = {}) {
@@ -252,6 +294,7 @@ async function recoverPackUpdates(config, options = {}) {
       const stat = await fsp.lstat(filePath);
       if (stat.isSymbolicLink()) { results.push({ status: "invalid-journal" }); continue; }
       const parsed = JSON.parse(await fsp.readFile(filePath, "utf8"));
+      if (entry.name !== parsed?.transactionId + ".json") { results.push({ status: "invalid-journal" }); continue; }
       results.push(await recoverOnePackUpdate(config, parsed, options));
     } catch {
       results.push({ status: "invalid-journal" });
@@ -262,6 +305,10 @@ async function recoverPackUpdates(config, options = {}) {
 
 function classifyUpdateFailure(error) {
   const code = String(error?.code || "");
+  if (code === "unsupported_pack_version") return "unsupported-pack-version";
+  if (code === "clean_install_required") return "clean-install-required";
+  if (code === "invalid_official_manifest") return "invalid-pack";
+  if (code === "revision_unknown") return "revision-unknown";
   if (code === "target_not_current") return "target-not-current";
   if (code === "revision_conflict") return "revision-conflict";
   if (code === "operation_busy") return "operation-busy";
@@ -286,15 +333,27 @@ async function executeRemotePackUpdate(options = {}) {
   let journal = null;
   let rootState = null;
   let stagingDir = null;
+  let stagedManifest = null;
   try {
     rootState = await configuredLibraryRoot(config);
     const finalDir = await assertSafeTransactionPath(rootState, old.packDir);
     if (path.dirname(finalDir) !== rootState.root) throw updateError("revision_conflict", "El pack no es hijo directo de la Biblioteca.");
-    const initial = await readInstalledIdentity(finalDir, {
-      gameId: old.gameId,
-      packId: old.packId,
-      weekId: old.weekId,
+    if (await hasPendingPackUpdate(config, rootState.libraryKey, path.basename(finalDir))) {
+      throw updateError("revision_conflict", "Queda una actualización pendiente de revisión.");
+    }
+    let initial;
+    try {
+      initial = await readInstalledIdentity(finalDir, {
+        gameId: old.gameId, packId: old.packId, weekId: old.weekId,
+      });
+    } catch (error) {
+      if (["revision_conflict", "unsupported_pack_version"].includes(error.code)) throw error;
+      return { status: "clean-install-required", diagnosticCode: error.code || "invalid_installation" };
+    }
+    const sourceReceipt = readPackProvenanceReceipt(config, initial.pack.packId, {
+      competitionManifestSha256: initial.manifest.manifestSha256,
     });
+    if (sourceReceipt.exists && !sourceReceipt.ok) throw updateError("revision_conflict", "El recibo local contradice el manifiesto.");
     const existingTarget = await findInstalledPackByIdForConfig(config, targetPackId);
     if (existingTarget) throw updateError("revision_conflict", "La revisión target ya existe en otra instalación.");
 
@@ -327,6 +386,8 @@ async function executeRemotePackUpdate(options = {}) {
       stagingDir,
       { ...(options.importOptions || {}), expectedPackId: targetPackId },
     );
+    stagedManifest = staged.manifest?.manifestSha256;
+    if (!isRevisionManagedPack(staged.pack)) throw updateError("invalid_official_manifest", "Revisión de destino incompleta.");
     if (staged.pack.packId !== targetPackId
         || staged.pack.weekId !== initial.pack.weekId
         || staged.pack.gameId !== initial.pack.gameId) {
@@ -355,7 +416,10 @@ async function executeRemotePackUpdate(options = {}) {
     if (await options.isOperationBlocked?.()) throw updateError("operation_busy", "Cierra MAME o la otra operación antes de actualizar.");
     const authority = await options.ensureFreshCapability?.(initial.pack.weekId);
     const capability = authority?.capability || authority;
-    if (authority?.ok !== true || !Object.hasOwn(capability || {}, "publishedPackId") || capability.publishedPackId !== targetPackId) {
+    if (authority?.ok !== true || capability?.currentConclusive !== true || !isRemotePackId(capability.publishedPackId)) {
+      throw updateError("revision_unknown", "No se pudo confirmar la revisión publicada.");
+    }
+    if (capability.publishedPackId !== targetPackId) {
       throw updateError("target_not_current", "La revisión solicitada ya no es la publicada.");
     }
     const nowIso = options.nowIso || new Date().toISOString();
@@ -368,6 +432,7 @@ async function executeRemotePackUpdate(options = {}) {
       libraryKey: rootState.libraryKey,
       manifestSha256: staged.manifest.manifestSha256,
       oldPackId: initial.pack.packId,
+      oldFingerprint: initial.fingerprint,
       packBasename: path.basename(finalDir),
       phase: "prepared",
       provenanceCreated: false,
@@ -407,14 +472,19 @@ async function executeRemotePackUpdate(options = {}) {
         atomicWriteImpl: options.atomicWriteImpl,
       });
     }
+    await assertCommittedTarget(config, journal, finalDir);
     journal = await writeJournal(config, journal, { patch: { phase: "core-committed" }, atomicWriteImpl: options.atomicWriteImpl });
 
     try {
       await options.onBookkeeping?.(journal, finalTarget.pack);
     } catch (error) {
+      await assertCommittedTarget(config, journal, finalDir);
       journal = await writeJournal(config, journal, { patch: { phase: "post-commit-pending" }, atomicWriteImpl: options.atomicWriteImpl });
       return { journal, pack: finalTarget.pack, packDir: finalDir, status: "updated", warnings: [error.message] };
     }
+    const backup = await readInstalledIdentity(backupDir, { packId: journal.oldPackId });
+    if (backup.fingerprint !== journal.oldFingerprint) throw updateError("revision_conflict", "El respaldo ha cambiado.");
+    await assertCommittedTarget(config, journal, finalDir);
     await safeRemoveTransactionDir(rootState, backupDir, UPDATE_BACKUP_PREFIX, initial.pack.packId);
     await removeJournal(config, transactionId);
     return { pack: finalTarget.pack, packDir: finalDir, status: "updated", warnings: staged.warnings || [] };
@@ -430,7 +500,13 @@ async function executeRemotePackUpdate(options = {}) {
         warnings: ["La actualización se completó durante la recuperación local."],
       };
     }
-    if (!journal && stagingDir && rootState) await safeRemoveTransactionDir(rootState, stagingDir, UPDATE_STAGING_PREFIX, targetPackId).catch(() => null);
+    if (!journal && stagedManifest && stagingDir && rootState) {
+      // Only dispose of our own completed staging copy, never a pre-existing collision.
+      const staged = await readInstalledIdentity(stagingDir, { packId: targetPackId }).catch(() => null);
+      if (staged?.manifest.manifestSha256 === stagedManifest) {
+        await safeRemoveTransactionDir(rootState, stagingDir, UPDATE_STAGING_PREFIX, targetPackId).catch(() => null);
+      }
+    }
     return { diagnosticCode: error?.code || error?.name || "Error", status: classifyUpdateFailure(error) };
   } finally {
     await (options.cleanupDownloadedArtifactImpl || cleanupDownloadedArtifact)(download);
@@ -445,6 +521,7 @@ module.exports = {
   UPDATE_STAGING_PREFIX,
   classifyUpdateFailure,
   executeRemotePackUpdate,
+  hasPendingPackUpdate,
   journalDirectory,
   journalPath,
   recoverOnePackUpdate,

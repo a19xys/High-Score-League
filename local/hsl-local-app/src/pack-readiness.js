@@ -5,10 +5,6 @@ const { getV2CaptureReadiness, getV2CompetitionReadiness } = require("./mame-plu
 const { isMameVersionCompatible } = require("./mame-version");
 const { derivePackRevisionStatus, isRevisionManagedPack } = require("./pack-revision-status");
 
-function exists(targetPath) {
-  return Boolean(targetPath) && fs.existsSync(targetPath);
-}
-
 function isDirectory(targetPath) {
   if (!targetPath) {
     return false;
@@ -67,20 +63,9 @@ function summarizeStatus(checks) {
   return "ready";
 }
 
-function getPluginName(config) {
-  return config?.mame?.pluginName || config?.pack?.capture?.pluginName || config?.pack?.contract?.capture?.pluginName || config?.pack?.plugin?.name || "hsl-score";
-}
-
 function inferRomPath(config, rom) {
-  if (config?.pack?.contract?.version === 2 && config.pack.contract.mame?.romDir && rom) {
-    return path.join(config.pack.contract.mame.romDir, `${rom}.zip`);
-  }
-
-  if (!config?.mame?.workingDir || !rom) {
-    return null;
-  }
-
-  return path.join(config.mame.workingDir, "roms", `${rom}.zip`);
+  const dir = config.pack?.contract?.mame?.romDir;
+  return dir && rom ? path.join(dir, rom + ".zip") : null;
 }
 
 function expectedRomLabel(config, rom) {
@@ -139,34 +124,17 @@ function evaluatePackReadiness({
 } = {}) {
   const checks = [];
   const pack = config.pack || null;
-  const isPackV2 = pack?.packVersion === 2 || pack?.contract?.version === 2 || config.requiresSharedMameRuntime === true;
+  const validPack = pack?.packVersion === 2 && pack.contract?.version === 2 &&
+    !pack.errors?.length && !config.packErrors?.length;
   const sharedRuntime = config.sharedMameRuntime || {};
-  const v2Capture = isPackV2 ? getV2CaptureReadiness(config) : null;
-  const v2Competition = isPackV2 ? getV2CompetitionReadiness(config, { developerOverride }) : null;
+  const v2Capture = validPack ? getV2CaptureReadiness(config) : null;
+  const v2Competition = validPack ? getV2CompetitionReadiness(config, { developerOverride }) : null;
+  const revisionManaged = isRevisionManagedPack(pack || {});
+  const installationVerified = Boolean(v2Competition?.manifestSha256)
+    && pack.verifiedManifestSha256 === v2Competition.manifestSha256;
+  const protectedCompetitionReady = revisionManaged && installationVerified && Boolean(v2Competition?.ok);
   const rom = pack?.rom || config.rom || null;
   const weekId = config.defaultWeekId || pack?.weekId || null;
-  const pluginName = getPluginName(config);
-  const pluginDir = !isPackV2 && config.mame?.workingDir && pluginName
-    ? path.join(config.mame.workingDir, "plugins", pluginName)
-    : null;
-  const hasPluginStaging = !isPackV2 && (
-    config.eventQueueRole === "plugin-staging" ||
-    config.eventsSource === "opened-pack" ||
-    config.eventsSource === "explicit" ||
-    Boolean(config.stagingEventsPendingDirAbs || config.stagingEventsSentDirAbs || config.stagingEventsFailedDirAbs)
-  );
-  const stagingRoot = config.eventsBaseDirAbs || (
-    hasPluginStaging && config.mame?.workingDir && pluginName
-      ? path.join(config.mame.workingDir, "plugins", pluginName, "events")
-      : null
-  );
-  const stagingDirs = hasPluginStaging
-    ? [
-        config.stagingEventsPendingDirAbs || config.eventsPendingDirAbs || (stagingRoot ? path.join(stagingRoot, "pending") : null),
-        config.stagingEventsSentDirAbs || config.eventsSentDirAbs || (stagingRoot ? path.join(stagingRoot, "sent") : null),
-        config.stagingEventsFailedDirAbs || config.eventsFailedDirAbs || (stagingRoot ? path.join(stagingRoot, "failed") : null),
-      ]
-    : [];
   const romPath = inferRomPath(config, rom);
 
   if (config.packLoaded || pack) {
@@ -186,25 +154,14 @@ function evaluatePackReadiness({
       "pack-id-duplicate",
       "error",
       "Pack",
-      "Hay otro pack con el mismo packId. Cambia el packId o elimina el duplicado.",
+      "Hay otro pack con el mismo packId. Revisa las ubicaciones antes de continuar.",
       [pack.packId]
     ));
   }
 
-  if (pack?.contractStatus) {
-    checks.push(check(
-      "pack-contract",
-      pack.deprecated ? "warning" : "ok",
-      "Contrato",
-      pack.deprecated
-        ? "Este pack usa un contrato legacy/deprecated."
-        : `Contrato ${pack.contractStatus}.`,
-      [
-        `packVersion=${pack.packVersion}`,
-        pack.deprecationReason,
-        pack.replacement ? `replacement=${pack.replacement}` : null,
-      ]
-    ));
+  if (pack || config.packErrors?.length) {
+    checks.push(check("pack-contract", validPack ? "ok" : "error", "Contrato",
+      validPack ? "Pack de formato 2." : config.packErrors?.[0] || "Se requiere un pack válido de formato 2."));
   }
 
   const contractWarnings = (pack?.warnings || []).filter((item) => !(pack?.metadataWarnings || []).includes(item));
@@ -243,7 +200,7 @@ function evaluatePackReadiness({
     checks.push(check("metadata", "ok", "Metadata", pack?.metadataLoaded ? "metadata.json cargado." : "metadata.json no es obligatorio."));
   }
 
-  if (isPackV2) {
+  if (validPack) {
     if (sharedRuntime.available) {
       const minimumVersion = pack?.contract?.runtime?.minVersion || null;
       const incompatible = Boolean(minimumVersion && sharedRuntime.version) && !isMameVersionCompatible(sharedRuntime.version, minimumVersion);
@@ -264,21 +221,7 @@ function evaluatePackReadiness({
     } else {
       checks.push(check("runtime-shared", "error", "MAME", "Runtime MAME compartido no configurado."));
     }
-  } else if (isFile(config.mame?.executablePath)) {
-    checks.push(check("mame-executable", "ok", "MAME", "mame.exe encontrado.", [config.mame.executablePath]));
-  } else {
-    checks.push(check("mame-executable", "error", "MAME", "No encuentro mame.exe. Revisa la carpeta del pack.", [config.mame?.executablePath]));
-  }
 
-  if (isPackV2) {
-    checks.push(check("mame-working-dir", "ok", "MAME", "packVersion 2 usa MAME compartido, no mame.workingDir del pack."));
-  } else if (isDirectory(config.mame?.workingDir)) {
-    checks.push(check("mame-working-dir", "ok", "MAME", "Carpeta de trabajo de MAME encontrada.", [config.mame.workingDir]));
-  } else {
-    checks.push(check("mame-working-dir", "error", "MAME", "No encuentro la carpeta de trabajo de MAME.", [config.mame?.workingDir]));
-  }
-
-  if (isPackV2) {
     const capture = pack?.contract?.capture || {};
     const adapterExists = isFile(capture.adapterPath);
 
@@ -326,26 +269,19 @@ function evaluatePackReadiness({
     ));
     checks.push(check(
       "competition-integrity-v2",
-      v2Competition.ok ? "ok" : v2Capture.ok ? "warning" : "error",
+      protectedCompetitionReady ? "ok" : v2Capture.ok ? "warning" : "error",
       "Integridad",
-      v2Competition.ok
+      protectedCompetitionReady
         ? "Pack preparado para Competicion protegida local."
         : "Este pack sigue siendo valido, pero no esta preparado para Competicion protegida.",
-      v2Competition.ok ? ["integrity.version=1"] : v2Competition.errors,
+      protectedCompetitionReady ? ["integrity.version=1"] : [
+        ...v2Competition.errors,
+        ...(revisionManaged && !installationVerified ? ["La instalación no tiene un manifiesto verificado vigente."] : []),
+      ],
     ));
-  } else if (pluginName) {
-    checks.push(check("plugin-name", "ok", "Plugin", `Plugin configurado: ${pluginName}.`));
-  } else {
-    checks.push(check("plugin-name", "error", "Plugin", "No hay plugin configurado para capturar puntuaciones."));
   }
 
-  if (pluginDir && isDirectory(pluginDir)) {
-    checks.push(check("plugin-folder", "ok", "Plugin", "Carpeta del plugin encontrada.", [pluginDir]));
-  } else if (pluginDir && isDirectory(config.mame?.workingDir)) {
-    checks.push(check("plugin-folder", "error", "Plugin", "No encuentro la carpeta del plugin en el pack.", [pluginDir]));
-  }
-
-  if (isPackV2 && pack?.contract?.mame?.romDir) {
+  if (validPack && pack?.contract?.mame?.romDir) {
     if (isDirectory(pack.contract.mame.romDir)) {
       checks.push(check("rom-dir", "ok", "ROM", "Directorio de ROMs del pack encontrado.", [pack.contract.mame.romDir]));
     } else {
@@ -353,39 +289,10 @@ function evaluatePackReadiness({
     }
   }
 
-  if (romPath && exists(romPath)) {
+  if (romPath && isFile(romPath)) {
     checks.push(check("rom-file", "ok", "ROM", "ROM encontrada en roms/.", [romPath]));
-  } else if (!isPackV2 && romPath && isDirectory(config.mame?.workingDir)) {
-    checks.push(check("rom-file", "warning", "ROM", "No pude confirmar la ROM en roms/. MAME podria usar otra ruta.", [romPath]));
-  } else if (isPackV2 && romPath && isDirectory(pack?.contract?.mame?.romDir)) {
-    checks.push(check("rom-file", "error", "ROM", `Falta la ROM necesaria: ${expectedRomLabel(config, rom)}.`, [romPath]));
-  } else if (isPackV2 && romPath) {
-    checks.push(check("rom-file", "error", "ROM", `Falta la ROM necesaria: ${expectedRomLabel(config, rom)}.`, [romPath]));
-  }
-
-  if (isPackV2) {
-    checks.push(check(
-      "staging-v2-deferred",
-      "ok",
-      "Captura",
-      "Staging competitivo v2 pendiente de la carga segura del plugin/adaptador.",
-      [
-        "La GUI usa cola scoped por cuenta y pack.",
-        "No se evalua userData/events como staging del pack v2.",
-      ]
-    ));
-  } else {
-    for (const [index, dir] of stagingDirs.entries()) {
-      const box = ["pending", "sent", "failed"][index];
-
-      if (isDirectory(dir)) {
-        checks.push(check(`staging-${box}`, "ok", "Captura", `Staging ${box} existe.`, [dir]));
-      } else if (dir && isDirectory(path.dirname(dir))) {
-        checks.push(check(`staging-${box}`, "warning", "Captura", `Staging ${box} no existe todavia, pero parece creable.`, [dir]));
-      } else {
-        checks.push(check(`staging-${box}`, "warning", "Captura", `Staging ${box} no esta preparado.`, [dir]));
-      }
-    }
+  } else if (romPath) {
+    checks.push(check("rom-file", "error", "ROM", "Falta la ROM necesaria: " + expectedRomLabel(config, rom) + ".", [romPath]));
   }
 
   if (session?.hasSession) {
@@ -438,29 +345,18 @@ function evaluatePackReadiness({
     checks.push(check("auto-sync", "ok", "Auto-sync", autoSync?.message || "Auto-sync listo."));
   }
 
-  const hasMame = isPackV2
-    ? checks.find((item) => item.id === "runtime-shared")?.level === "ok"
-    : checks.find((item) => item.id === "mame-executable")?.level === "ok" &&
-      checks.find((item) => item.id === "mame-working-dir")?.level === "ok";
-  const hasRom = Boolean(rom) && (
-    checks.find((item) => item.id === "rom-file")?.level === "ok" ||
-    (!isPackV2 && checks.find((item) => item.id === "rom-file")?.level !== "error")
-  );
-  const hasRomDir = !isPackV2 || checks.find((item) => item.id === "rom-dir")?.level === "ok";
-  const hasPlugin = isPackV2
-    ? Boolean(v2Capture?.ok)
-    : Boolean(pluginName) && checks.find((item) => item.id === "plugin-folder")?.level !== "error";
+  const hasMame = checks.some((item) => item.id === "runtime-shared" && item.level === "ok");
+  const hasRom = checks.some((item) => item.id === "rom-file" && item.level === "ok");
+  const hasRomDir = checks.some((item) => item.id === "rom-dir" && item.level === "ok");
   const hasSession = Boolean(session?.hasSession);
   const hasScope = Boolean(scope?.scopedQueueRoot);
   const hasWeek = Boolean(weekId);
   const hasDuplicateConflict = Boolean(pack?.duplicatePackId || pack?.duplicateGroup);
-  const hasPackErrors = Boolean(config.packErrors?.length > 0 || pack?.errors?.length > 0);
-  const canPractice = !hasDuplicateConflict && !hasPackErrors && hasMame && hasRom && hasRomDir;
-  const canCapture = hasPlugin;
-  const protectedCompetitionReady = Boolean(isPackV2 && v2Competition?.ok);
-  const revisionManaged = isRevisionManagedPack(pack || {});
+  const canPractice = validPack && !hasDuplicateConflict && hasMame && hasRom && hasRomDir;
+  const canCapture = Boolean(v2Capture?.ok);
   const revision = derivePackRevisionStatus({
     capability: weekCapability,
+    installationVerified,
     localPackId: pack?.packId,
     pack,
     provenanceMode: v2Competition?.provenance?.mode,
@@ -483,7 +379,7 @@ function evaluatePackReadiness({
   }
   const competitionAccess = deriveCompetitionAccess({
     local: {
-      captureReady: isPackV2 ? Boolean(v2Capture?.ok) : Boolean(hasPlugin),
+      captureReady: canCapture,
       protectedCompetitionReady,
       canPractice,
       canSubmitLocally: Boolean(hasSession && hasScope && hasWeek && config.webBaseUrl),

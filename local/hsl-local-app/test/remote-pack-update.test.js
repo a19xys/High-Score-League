@@ -92,7 +92,7 @@ function updateOptions(state, overrides = {}) {
     config: state.config,
     createTransactionId: () => TRANSACTION_ID,
     downloadPackArtifactImpl: async () => ({ bytes: ARTIFACT_SIZE, filePath: path.join(path.dirname(state.library), "artifact.zip"), tempDir: null }),
-    ensureFreshCapability: async () => ({ ok: true, capability: { publishedPackId: TARGET_PACK_ID } }),
+    ensureFreshCapability: async () => ({ ok: true, capability: { currentConclusive: true, publishedPackId: TARGET_PACK_ID } }),
     isOperationBlocked: async () => false,
     oldPack: {
       gameId: GAME_ID,
@@ -184,8 +184,13 @@ test("rechazos antes del commit preservan old y no crean provenance target", asy
       expected: "revision-conflict",
     },
     {
+      name: "authority-stale",
+      overrides: { ensureFreshCapability: async () => ({ ok: true, capability: { currentConclusive: false, publishedPackId: TARGET_PACK_ID } }) },
+      expected: "revision-unknown",
+    },
+    {
       name: "authority-race",
-      overrides: { ensureFreshCapability: async () => ({ ok: true, capability: { publishedPackId: "newer-opaque-target" } }) },
+      overrides: { ensureFreshCapability: async () => ({ ok: true, capability: { currentConclusive: true, publishedPackId: "newer-opaque-target" } }) },
       expected: "target-not-current",
     },
     {
@@ -366,5 +371,116 @@ test("journal hostil/corrupto no se convierte en rename o rm externo", async () 
     assert.deepEqual((await recoverPackUpdates(state.config)).map((item) => item.status), ["invalid-journal"]);
     assert.equal(await fsp.readFile(external, "utf8"), "keep");
     assert.equal(await packIdAt(state.finalDir), OLD_PACK_ID);
+  });
+});
+
+test("recovery comprueba las tres rutas, el recibo y la identidad del journal en dos reinicios", async (t) => {
+  for (const kind of ["control", "changed-final", "invalid-backup", "unidentified-stage", "wrong-receipt", "occupied-final", "changed-stage"]) {
+    await t.test(kind, async () => withTempDir(async (root) => {
+      const state = await setup(root);
+      const rollback = ["occupied-final", "changed-stage"].includes(kind);
+      const journal = recoveryJournal(state, rollback ? "old-backed-up" : "core-committed", { provenanceCreated: !rollback });
+      const backup = path.join(state.library, journal.backupBasename);
+      const stage = path.join(state.library, journal.stagingBasename);
+      await moveOldToBackup(state);
+      if (rollback) {
+        await copyTarget(state, stage);
+        if (kind === "occupied-final") await fsp.mkdir(state.finalDir);
+      } else {
+        await copyTarget(state, state.finalDir);
+        await writePackProvenanceReceipt(state.config, {
+          artifactSha256: kind === "wrong-receipt" ? "b".repeat(64) : ARTIFACT_SHA256,
+          artifactSizeBytes: ARTIFACT_SIZE,
+          competitionManifestSha256: journal.manifestSha256,
+          importedAt: CREATED_AT,
+          packId: TARGET_PACK_ID,
+        });
+      }
+      if (kind === "changed-final" || kind === "changed-stage") {
+        const dir = rollback ? stage : state.finalDir;
+        await fsp.writeFile(path.join(dir, "roms", "game.zip"), "other content");
+        await writeCompetitionManifest(loadPackFromDir(dir).pack);
+      }
+      if (kind === "invalid-backup") await fsp.writeFile(path.join(backup, "scripts", "extra.lua"), "return {}");
+      if (kind === "unidentified-stage") {
+        await fsp.mkdir(stage);
+        await fsp.writeFile(path.join(stage, "unknown"), "keep");
+      }
+      const journalDir = path.join(state.config.userDataDir, "pack-updates");
+      await fsp.mkdir(journalDir, { recursive: true });
+      const file = path.join(journalDir, TRANSACTION_ID + ".json");
+      await fsp.writeFile(file, JSON.stringify(journal));
+      const snapshot = async () => {
+        const files = await fsp.readdir(root, { recursive: true });
+        return Promise.all(files.sort().map(async (name) => {
+          const full = path.join(root, name);
+          return [name, (await fsp.stat(full)).isFile() ? await fsp.readFile(full) : null];
+        }));
+      };
+      const before = await snapshot();
+      let calls = 0;
+      for (let i = 0; i < 2; i++) {
+        const result = await recoverPackUpdates(state.config, { onBookkeeping: async () => { calls++; } });
+        if (kind === "control") {
+          assert.deepEqual(result.map((v) => v.status), i ? [] : ["target-converged"]);
+          assert.equal(calls, 1);
+          await assert.rejects(fsp.stat(backup), { code: "ENOENT" });
+        } else {
+          assert.deepEqual(result.map((v) => v.status), ["ambiguous-preserved"]);
+          assert.equal(calls, 0);
+          assert.deepEqual(await snapshot(), before);
+        }
+      }
+    }));
+  }
+});
+
+test("la guarda en disco detiene r1, v1 y Protected incompleto antes del descriptor", async (t) => {
+  for (const kind of ["r1", "v1", "incomplete"]) {
+    await t.test(kind, () => withTempDir(async (root) => {
+      const state = await setup(root);
+      const file = path.join(state.finalDir, "pack.json");
+      const json = JSON.parse(await fsp.readFile(file));
+      if (kind === "r1") {
+        delete json.mame.profiles.competition.integrity;
+        delete json.capture.automatic;
+      }
+      if (kind === "v1") json.packVersion = 1;
+      const before = JSON.stringify(json);
+      await fsp.writeFile(file, before);
+      await fsp.unlink(path.join(state.finalDir, "competition-manifest.json"));
+      let calls = 0;
+      const result = await executeRemotePackUpdate(updateOptions(state, {
+        requestPackDescriptorImpl: async () => { calls += 1; throw new Error("unexpected request"); },
+        downloadPackArtifactImpl: async () => { calls += 1; throw new Error("unexpected download"); },
+      }));
+      assert.equal(result.status, kind === "v1" ? "unsupported-pack-version" : "clean-install-required");
+      assert.equal(calls, 0);
+      assert.equal(await fsp.readFile(file, "utf8"), before);
+      assert.deepEqual(await fsp.readdir(state.library), [path.basename(state.finalDir)]);
+      await assert.rejects(fsp.stat(path.join(state.config.userDataDir, "pack-updates")), { code: "ENOENT" });
+      assert.equal(readPackProvenanceReceipt(state.config, TARGET_PACK_ID).exists, false);
+    }));
+  }
+});
+
+test("un destino que cambia durante bookkeeping conserva el respaldo incluso tras dos reinicios", async () => {
+  await withTempDir(async (root) => {
+    const state = await setup(root);
+    let calls = 0;
+    const onBookkeeping = async () => {
+      calls += 1;
+      await fsp.writeFile(path.join(state.finalDir, "roms", "game.zip"), "different bytes");
+      await writeCompetitionManifest(loadPackFromDir(state.finalDir).pack);
+    };
+    const result = await executeRemotePackUpdate(updateOptions(state, { onBookkeeping }));
+    assert.equal(result.status, "revision-conflict");
+    for (let i = 0; i < 2; i++) {
+      const recovery = await recoverPackUpdates(state.config, { onBookkeeping });
+      assert.deepEqual(recovery.map((item) => item.status), ["ambiguous-preserved"]);
+      assert.equal(await packIdAt(path.join(state.library, UPDATE_BACKUP_PREFIX + TRANSACTION_ID)), OLD_PACK_ID);
+      assert.equal((await executeRemotePackUpdate(updateOptions(state))).status, "revision-conflict");
+      assert.equal(calls, 1);
+    }
   });
 });

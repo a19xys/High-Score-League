@@ -1,5 +1,7 @@
 # LOCAL-AUTO-SYNC-QUEUE-1
 
+> Documento histórico. Las referencias al formato de pack 1, MAME incluido, copia manual del plugin o captura antigua han quedado sustituidas por [el contrato vigente](pack-contract-v1-retirement-1.md).
+
 Sincronizacion automatica conservadora de la cola scoped pendiente.
 
 ## Addendum de fiabilidad prelaunch

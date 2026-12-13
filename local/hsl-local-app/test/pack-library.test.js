@@ -96,7 +96,6 @@ test("escaneo detecta subcarpeta directa con pack.json", async () => {
     assert.equal(library.packs[0].packDir, packDir);
     assert.equal(library.packs[0].status, "ok");
     assert.equal(library.packs[0].packVersion, 2);
-    assert.equal(library.packs[0].contractStatus, "current");
   });
 });
 
@@ -129,7 +128,7 @@ test("escaneo devuelve error por pack invalido sin romper otros packs", async ()
   });
 });
 
-test("escaneo marca packVersion 1 como deprecated sin romper compatibilidad", async () => {
+test("escaneo muestra el formato 1 como incidencia sin activarlo", async () => {
   await withTempDir(async (dir) => {
     const libraryRoot = path.join(dir, "library");
     await writeJson(path.join(libraryRoot, "Legacy", "pack.json"), validPack());
@@ -138,10 +137,10 @@ test("escaneo marca packVersion 1 como deprecated sin romper compatibilidad", as
     const library = await scanPackLibrary(config(dir));
 
     assert.equal(library.packs.length, 1);
-    assert.equal(library.packs[0].status, "warning");
-    assert.equal(library.packs[0].deprecated, true);
-    assert.equal(library.packs[0].contractStatus, "deprecated");
-    assert.ok(library.packs[0].warnings.some((item) => /packVersion 1/i.test(item)));
+    assert.equal(library.packs[0].status, "error");
+    assert.equal(library.packs[0].errorCode, "unsupported_pack_version");
+    assert.equal(library.packs[0].favoriteDisabled, true);
+    assert.equal(library.packs[0].weekId, null);
   });
 });
 
@@ -250,7 +249,8 @@ test("pack detectado usa metadata.title como titulo", async () => {
   await withTempDir(async (dir) => {
     const libraryRoot = path.join(dir, "library");
     const packDir = path.join(libraryRoot, "Space Invaders");
-    await writeJson(path.join(packDir, "pack.json"), validPack());
+    await writeJson(path.join(packDir, "pack.json"), validV2Pack());
+    await writeV2Rom(packDir);
     await writeJson(path.join(packDir, "metadata.json"), {
       title: "Space Invaders Deluxe",
       subtitle: "Semana especial",
@@ -298,7 +298,8 @@ test("pack detectado expone cover e icon locales si existen", async () => {
   await withTempDir(async (dir) => {
     const libraryRoot = path.join(dir, "library");
     const packDir = path.join(libraryRoot, "Space Invaders");
-    await writeJson(path.join(packDir, "pack.json"), validPack());
+    await writeJson(path.join(packDir, "pack.json"), validV2Pack());
+    await writeV2Rom(packDir);
     await fsp.mkdir(path.join(packDir, "assets"), { recursive: true });
     await fsp.writeFile(path.join(packDir, "assets", "cover.png"), "cover", "utf8");
     await fsp.writeFile(path.join(packDir, "assets", "icon.svg"), "<svg></svg>", "utf8");
@@ -324,14 +325,16 @@ test("pack detectado expone cover e icon locales si existen", async () => {
 test("pack detectado usa fallback sin metadata", async () => {
   await withTempDir(async (dir) => {
     const libraryRoot = path.join(dir, "library");
-    await writeJson(path.join(libraryRoot, "Space Invaders", "pack.json"), validPack({ packId: null }));
+    const packDir = path.join(libraryRoot, "Space Invaders");
+    await writeJson(path.join(packDir, "pack.json"), validV2Pack({ seasonName: null }));
+    await writeV2Rom(packDir);
     await setPackDirectory(config(dir), libraryRoot);
 
     const library = await scanPackLibrary(config(dir));
 
     assert.equal(library.packs[0].title, "Space Invaders");
     assert.equal(library.packs[0].subtitle, "Semana 1");
-    assert.equal(library.packs[0].favoriteKey, "space-invaders|invaders|week-1");
+    assert.equal(library.packs[0].favoriteKey, "space-invaders-season-1-week-1");
   });
 });
 

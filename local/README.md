@@ -1,7 +1,7 @@
 # High Score League local integration
 
-This folder contains the local pieces used by the High Score League MAME MVP.
-It is separate from the main web app.
+The Electron launcher and local command-line tools live here. See
+[Pack Contract v2](docs/pack-contract-2.md) and the [installation and recovery rules](docs/pack-contract-v1-retirement-1.md).
 
 ## Contents
 
@@ -12,14 +12,9 @@ It is separate from the main web app.
   adapters such as Space Invaders own memory, score and attempt semantics; a
   protected run writes candidates privately and only the app finalizer may
   promote receipt-backed events into a scoped pending queue.
-- `mame-plugin/hsl-score/events/`: queue folders used by the local app.
-- `pack.example.json`: example metadata for a downloadable game/week pack.
 - `pack.v2.example.json`: current lightweight pack contract example based on
   the Space Invaders reference pack, without ROMs or proprietary assets.
-- `examples/`: extra local development manifests, including the flat
-  `hsl-invaders` pack example used to test `Abrir pack`, plus optional
-  `metadata.json` examples for local pack presentation and a lightweight
-  `packVersion: 2` example.
+- `examples/` contains sample metadata and a lightweight v2 descriptor.
 
 ## Modelo de distribución
 
@@ -100,7 +95,7 @@ Preferred final pack layout:
 HSL_SpaceInvaders_Semana12/
   pack.json
   metadata.json
-  manifest.json
+  competition-manifest.json
   assets/
   manual/
   roms/
@@ -114,11 +109,10 @@ Final pack responsibility:
 
 - `pack.json`: technical/play/competition contract.
 - `metadata.json` and `assets/`: local presentation.
-- `manifest.json`: pack version and integrity.
+- `competition-manifest.json` covers the files required for Protected Competition.
 - `roms/`, `artwork/`, `samples/`: resources consumed by shared MAME.
 - `manual/`: local player documentation.
-- `scripts/` or `plugins/`: capture adapter/config if the final MAME loading
-  model needs it.
+- `scripts/` contains the pack capture adapter when declared.
 
 The final app should manage one configured pack directory, for example:
 
@@ -129,62 +123,25 @@ D:/High Score League Packs/
   pac-man/
 ```
 
-The current multi-location library is useful as an implementation step, but the
-preferred product direction is one pack directory with actions to choose,
-change, open and rescan it.
+Choose a single pack directory and use the library controls to change, open or rescan it.
 
-### Pack externo v1 y bridge de desarrollo deprecated
+## Downloadable packs
 
-Each player downloads one ZIP per game/week and can extract it anywhere:
-Downloads, Desktop, an external disk, or a games folder.
+Only numeric `packVersion: 2` is supported. A rejected folder remains visible for
+diagnosis. The launcher leaves its files in place and cannot run it, use its
+resources or update it. MAME belongs to the application. Use
+[the lightweight example](pack.v2.example.json) to author a local pack.
 
-Example pack:
-
-```text
-HSL_SpaceInvaders_Semana12/
-  pack.json
-  mame/
-    mame.exe
-    roms/
-      invaders.zip
-    plugins/
-      hsl-score/
-        init.lua
-        plugin.json
-        core/
-        games/
-        config.lua
-```
-
-In this v1/dev model, the pack brings MAME, the ROM, the `hsl-score` plugin,
-and pack metadata. It is disposable: deleting it must not delete the player's
-session, linked account, pending submissions, logs, or preferences.
-
-This model is legacy/deprecated. It remains supported only for the current dev
-bridge and old tests until the shared MAME runtime is implemented.
-
-In the final shared-runtime model, the installed app will read the active
-pack's `pack.json`, resolve ROM/artwork/sample/config paths inside the pack,
-and launch the app-managed MAME runtime.
-
-## Pack descargable
-
-`pack.json` describes an external game/week pack, not the installed app. See
-`pack.example.json` for the versioned example. It includes pack identity, game
-ID, ROM name, week ID, web URL, MAME paths relative to the pack root, and plugin
-metadata. It must not contain secrets, ROM files, or personal machine paths.
-
-`packVersion: 2` is the current lightweight pack contract. It does not declare
-`mame.exe` inside the pack as the primary runtime path. It declares pack
-identity, competition fields, runtime type, relative MAME resource paths and
-capture mode. The v1 `mame.relativeExecutablePath` field remains temporary
-compatibility for current tests, examples and the development bridge.
+An older Practice-only v2 like Space Invaders r1 cannot be replaced in place.
+Choose another empty library outside the original one and install the published
+revision there. A local copy alone does not establish official provenance.
+See [revision checks](docs/remote-pack-revision-import-1.md).
 
 The app now stores the shared MAME executable path in
 `userData/runtime/mame-runtime.json`. Practice for v2 packs uses that shared
-runtime with pack-local resources. Competition for v2 prepares `hsl-score` and
-the pack adapter in an isolated run, then adopts captured events into the
-account + pack scoped queue.
+runtime with pack-local resources. Protected Competition uses an isolated
+snapshot, controlled plugin and adapter. The finalizer checks the run before
+it can create a scoped pending event.
 
 Pack contract notes:
 [`docs/pack-contract-2.md`](docs/pack-contract-2.md).
@@ -222,8 +179,7 @@ Shared MAME runtime implementation notes:
 [`docs/shared-mame-runtime-1.md`](docs/shared-mame-runtime-1.md).
 MAME plugin/adapter loading v2 notes:
 [`docs/mame-pack-plugin-loading-2.md`](docs/mame-pack-plugin-loading-2.md).
-Live score adoption and submit convergence notes:
-[`docs/score-submit-convergence-1.md`](docs/score-submit-convergence-1.md).
+See [scoped queues and protected capture](docs/scoped-event-staging-readiness-14.md).
 Space Invaders pack v2 reference:
 [`docs/space-invaders-pack-v2-real-1.md`](docs/space-invaders-pack-v2-real-1.md).
 Pack distribution MVP notes:
@@ -255,11 +211,9 @@ Library micropolish notes:
 Render/state stability audit notes:
 [`docs/render-state-stability-audit-12.md`](docs/render-state-stability-audit-12.md).
 
-The current CLI still supports a development fallback that looks for
-`pack.json` next to the local development app shape. The product direction is
-external pack folders opened by the installed launcher; helper code already
-supports reading a pack from an arbitrary directory, but there is no pack picker
-or GUI yet.
+CLI pack discovery uses the configured path or the development parent folder.
+Both use the same validation as the library. A configuration file cannot
+supply an executable pack by itself.
 
 ## Versioned and local files
 
@@ -324,228 +278,34 @@ packaged build, product metadata wins over persisted `config.json` and ignores
 global `webBaseUrl` is accepted temporarily as a deprecated development alias,
 while `pack.webBaseUrl` is audited metadata and never changes the launcher's
 remote endpoint. There is no automatic fallback between apex and legacy.
-Fields such as `defaultWeekId` and MAME paths still belong to `pack.json` in the
-external-pack model. See
+Week identity and relative resources belong to the pack. See
 [`docs/global-hsl-origin-1.md`](docs/global-hsl-origin-1.md).
 
-The locally packaged Competition Integrity E2E candidate is `0.3.1`. It passed
-the Windows packaging and packaged smoke checks on 24 August 2026, but it has
-not been tagged, staged, released or published.
+## Local development and QA
 
-## Modo desarrollo: app desde repo + pack externo
+Use a separate user data directory and an empty library for QA. Run the tests
+from `hsl-local-app` with `npm.cmd test`. The Windows build command
+`npm.cmd run dist:win` does not publish. Run `npm.cmd run smoke:packaged`
+against an isolated build. Its revision check uses a synthetic previous
+managed pack and a local target artifact. A smoke success alone cannot
+establish availability on the distribution service.
 
-This is a temporary development bridge until there is a real installed Launcher
-or a pack selector. It keeps source code in the repository, runs the local app
-from `local/hsl-local-app`, and points that app at a real external MAME test
-pack extracted somewhere else.
+Local queue safeguards remain in place.
 
-Example layout:
-
-```text
-C:/Users/u/Documents/High Score League/
-  local/
-    hsl-local-app/
-    mame-plugin/
-      hsl-score/
-
-C:/Users/u/Downloads/hsl-invaders/
-  mame.exe
-  roms/
-    invaders.zip
-  plugins/
-    hsl-score/
-      init.lua
-      plugin.json
-      core/
-      games/
-      config.lua
-      events/
-        pending/
-        sent/
-        failed/
-```
-
-In this mode:
-
-- the app is still executed from `local/hsl-local-app`;
-- the test pack can live in any folder outside the repository;
-- the `hsl-score` plugin is copied from the repo into the pack's MAME
-  `plugins/hsl-score` folder;
-- the ignored local `config.json` can point MAME and event paths at the
-  external pack;
-- `sessionFile` can stay in `userData/session.json`, so local login/session data
-  is not tied to the disposable pack;
-- events may temporarily live in the external pack's plugin folders while the
-  launcher does not yet rewrite plugin output paths to shared user data.
-
-Use `config.dev-bridge.example.json` as the versioned template for this setup.
-Copy it to the ignored `config.dev-bridge.json` or adapt its values into the
-ignored `config.json`. The example uses placeholders only and is for local
-development, not final distribution.
-
-This bridge is valid for local testing, but it is not the final product model.
-The final Launcher should keep persistent data in shared userData, use the
-shared MAME runtime installed with the app, and read game/resource metadata
-from lightweight pack `pack.json` files.
-
-## Sincronizar plugin al pack de prueba
-
-For the current dev bridge only, the local app includes a small helper that
-copies the versioned `hsl-score` plugin from this repository into the external
-MAME pack configured in the ignored local `config.json`.
-
-Preview the copy first:
-
-```powershell
-node app.js sync-plugin --dry-run
-```
-
-Then sync it:
-
-```powershell
-node app.js sync-plugin
-```
-
-The source is resolved from the local app directory:
-
-```text
-local/mame-plugin/hsl-score/
-```
-
-The destination is derived from the effective MAME config:
-
-```text
-<mame.workingDir>/plugins/<mame.pluginName>/
-```
-
-The helper copies only plugin source files:
-
-```text
-init.lua
-plugin.json
-config.example.lua
-core/**
-games/**
-```
-
-It does not copy ROMs, MAME binaries, real events, sessions, userData, or
-`config.lua`. It also does not delete unknown files from the pack. Existing pack
-events and the pack-local `config.lua` are preserved.
-
-This command is temporary development tooling. It does not replace the final
-multi-pack launcher flow. When the installed app can open/import external packs,
-this helper should be reviewed or replaced by pack verification and plugin
-configuration steps owned by the launcher.
-
-## Flujo minimo probado
-
-The current MVP has been validated end to end in dev bridge mode with Space
-Invaders. This is a technical development flow, not the final player
-experience. The future GUI should reduce it to opening a pack, playing or
-practicing, and uploading scores.
-
-From `local/hsl-local-app`:
-
-```powershell
-node app.js diagnose
-node app.js sync-plugin --dry-run
-node app.js sync-plugin
-node app.js play invaders
-node app.js scan pending
-node app.js show <archivo.json>
-node app.js auth-status
-node app.js login <email>
-node app.js submit <archivo.json>
-node app.js scan sent
-node app.js practice invaders
-node app.js scan pending
-```
-
-Expected flow:
-
-- `diagnose` confirms config, dev bridge, MAME, plugin, event folders, launcher
-  args, and local session status without changing files.
-- `sync-plugin --dry-run` previews plugin files copied from the repo to the
-  external pack; `sync-plugin` performs the copy.
-- `play invaders` launches competition mode and explicitly activates
-  `hsl-score`.
-- Manual capture from the MAME plugin writes a JSON event into `pending`.
-- `scan pending` and `show <archivo.json>` verify the event before upload.
-- `auth-status` and `login <email>` manage the local Supabase session in
-  userData.
-- `submit <archivo.json>` uploads one pending event and moves success to `sent`;
-  `submit-all` can upload the whole pending queue.
-- `practice invaders` does not pass `-plugin hsl-score`; if the plugin is
-  enabled globally in `plugin.ini`, MAME may still load it.
-
-For now, events can live temporarily in the external pack's plugin folder. In
-the installed launcher model, persistent queues should live in shared userData
-instead.
-
-## Estado estable del MVP local
-
-This CLI MVP is stable enough to close the local end-to-end phase for Space
-Invaders in dev bridge mode.
-
-What already works:
-
-- `diagnose` audits config, dev bridge paths, MAME, plugin, launcher args,
-  queues, and session status without running MAME or uploading data.
-- `sync-plugin` copies the versioned `hsl-score` plugin to the configured test
-  pack without copying ROMs, MAME, events, sessions, userData, or `config.lua`.
-- `play invaders` launches competition mode with `-plugins -plugin hsl-score`.
-- Manual capture from the MAME plugin writes a pending JSON event.
-- `scan pending` and `show <archivo.json>` review local events before upload.
-- `login`, `auth-status`, and `logout` manage the Supabase session in userData.
-- `submit <archivo.json>` and `submit-all` upload pending events to the web
-  ingest endpoint.
-- Accepted submissions, including accepted duplicates, move to `sent`.
-- Controlled validation/server failures move to `failed` with a failure note.
-- Network/auth/retryable failures leave events in `pending`.
-- `practice invaders` does not pass `-plugin hsl-score` explicitly.
-- `diagnose` warns if `plugin.ini` appears to activate `hsl-score` globally.
-
-What this is not yet:
-
-- no GUI;
-- no installed launcher;
-- no pack selector;
-- no complete multi-pack flow;
-- no final distributable ZIP or installer;
-- no F12 capture;
-- no automatic Game Over capture;
-- no auto-submit;
-- no DIP enforcement;
-- no strong anti-cheat;
-- no save/load/rewind blocking.
-
-Stability criteria:
-
-- pending events are not deleted on network or auth errors;
-- tokens and Supabase keys are not printed by diagnose or normal status output;
-- plugin sync does not touch ROMs, MAME, events, sessions, userData, or pack
-  `config.lua`;
-- queue moves never overwrite an existing destination file; colliding names get
-  a suffix such as `__2`;
 - `submit-all` skips files modified less than 2000ms ago to avoid reading JSON
   while MAME/plugin code may still be writing it;
 - `submit <archivo.json>` warns for a very recent file, and if that recent file
   is invalid JSON it stays in `pending` instead of moving to `failed`;
 - old invalid JSON is moved to `failed` with a clear reason;
 - events move to `sent` only after an accepted upload or accepted duplicate;
-- `practice` does not explicitly activate the score plugin.
+- Practice starts with `-noplugins` and cannot create competitive events.
 
 ## GUI minima del launcher
 
-The launcher GUI wraps the validated CLI behavior instead of reinventing it.
-The current prototype is an Electron development app that shows local session
-status, the effective dev bridge or pack config, the active Space Invaders
-week, pending/sent/failed counts, a pending list, actions, and command output.
-The polished first screen is centered on the player flow: active game, ready
-state, `Jugar competición`, practice, pending uploads, friendly messages, and a
-secondary development tools area for diagnostics and plugin sync. It can also
-open an external pack folder for the current GUI session without modifying the
-local `config.json`.
+The Electron launcher shows the active game, session, library and scoped
+activity. Practice and Protected Competition have separate launch paths.
+Technical tools provide diagnostics. The launcher can open a valid external
+folder without changing `config.json`.
 
 Design document: [`docs/launcher-gui-0.md`](docs/launcher-gui-0.md).
 Prototype notes: [`docs/launcher-gui-1.md`](docs/launcher-gui-1.md).
@@ -600,67 +360,17 @@ preload IPC methods; the renderer has `connect-src 'none'`. See
 `local/docs/electron-renderer-security-boundary-1.md` before changing renderer
 resources or security preferences.
 
-The GUI uses the same effective local config as the CLI. It can run
-`diagnose`, competition `play`, `practice`, `submit-all`, local login/logout,
-and development-only `sync-plugin`. The account panel signs in with email and
-password through Supabase Auth, saves the session in the same
-`userData/session.json` used by the CLI, and never sends access or refresh
-tokens to the renderer. The password is used only for the login request and is
-not written to disk.
+The GUI supports diagnostics, account management, Practice and Protected
+Competition. Credentials stay in the main process. Choose a library root and
+import a folder or ZIP, or follow the official link for an authenticated
+installation. Only a valid pack may become a remembered playable selection.
+Accounts, scoped queues and history live outside the library.
 
-To test the product-style flow, press `Abrir pack` in the launcher and select
-the root folder that contains `pack.json`. When the pack is valid, the GUI uses
-that pack's MAME paths, ROM, week, web URL, and plugin-local event queue for
-the current session. This is in-memory only for now: it does not create recent
-packs, does not persist selection, and changing packs does not delete pending
-events.
-
-For the current flat development pack at
-`C:/Users/u/Downloads/hsl-invaders/`, create the temporary manifest manually by
-copying:
-
-```text
-local/examples/pack.hsl-invaders-flat.example.json
-```
-
-to:
-
-```text
-C:/Users/u/Downloads/hsl-invaders/pack.json
-```
-
-Then edit `weekId`. In this flat layout, MAME is resolved from the pack root:
-
-```json
-"mame": {
-  "relativeExecutablePath": "mame.exe",
-  "workingDir": ".",
-  "pluginName": "hsl-score"
-}
-```
-
-This is only for the current development pack. The next compatibility layout is
-the one documented by `local/pack.example.json`, with MAME inside a `mame/`
-subfolder. The final shared-runtime layout removes MAME from packs entirely and
-is documented in `local/docs/shared-mame-runtime-blueprint-1.md`.
-
-When a pack opens successfully, the GUI remembers its folder in shared user
-data:
-
-```text
-userData/packs/recent.json
-```
-
-That file stores only `lastOpenedPackDir` and `updatedAt`. It does not copy the
-pack, does not store tokens, and does not delete pending events. On the next GUI
-start, the launcher tries to reload that pack; if it is missing or invalid, it
-shows an aviso and falls back to the local development bridge.
 
 If a submission is moved to `failed`, the GUI treats it as a score that
 requires attention, not as deleted data. The queue panel shows `Puntuaciones
 con error`, explains that the score is still saved, and lets the player restore
-the JSON to `pending` without overwriting existing files. Full queue separation
-by account and pack is still planned for a later task.
+the JSON to `pending` without overwriting existing files.
 
 The GUI now separates the active queue by account and pack under shared
 userData:
@@ -669,10 +379,8 @@ userData:
 userData/players/<playerKey>/packs/<packKey>/events/{pending,failed,sent}
 ```
 
-The MAME plugin may still write captures into the pack-local pending folder.
-For the GUI, that folder is staging: after competition play, only new captures
-created during that session are adopted into the scoped queue. Existing staging
-JSON is left untouched to avoid mixing accounts.
+Competition candidates are private to the run. Only the finalizer can promote
+an eligible candidate. The launcher leaves unrelated historical JSON alone.
 
 The GUI also has a basic account switcher. It remembers known accounts in
 `userData/accounts/known-accounts.json` using only safe presentation data:
@@ -715,8 +423,7 @@ Architecture constraints for that GUI:
 - do not assume packs live in `Downloads`;
 - do not delete pending submissions when a pack is deleted;
 - keep persistent data in shared userData;
-- treat `sync-plugin` as temporary development tooling, not as an end-user
-  feature.
+- use the controlled plugin prepared for each protected run.
 
 If the active pack contains optional `metadata.json` and local files under
 `assets/`, the GUI uses them to improve the active pack presentation: title,
@@ -734,7 +441,7 @@ The launcher scans only direct subfolders with `pack.json`, lists detected
 packs, and lets the player activate one with `Usar este pack`. `Cambiar
 directorio`, `Abrir directorio` and `Reescanear` operate on that single
 directory. This reuses the same activation and remembered-pack flow as `Abrir
-pack`. The app does not copy, move, download, or delete packs.
+pack`. Scanning preserves the files. Import and replacement require a separate user action.
 
 The library now presents detected packs as visual cards instead of a technical
 list. Cards use local `metadata.json` assets when available, fall back to an HSL
@@ -754,8 +461,7 @@ direction. `Semanas` keeps season groups; `Alfabético`, `Desarrollador` and
 `Año` show a flat list after filtering. The pack list scrolls inside the left
 panel with a reserved native scrollbar, and the `Iconos`
 view uses fixed-size tiles. Library cards show one placeholder week badge,
-`ABIERTO`; technical states such as installed, errors and legacy belong in the
-selected game detail.
+and show the selected game details and any installation issues separately.
 
 The current visual rule is proportional by view: `Portadas` keeps a 2/3 cover,
 `Lista` is a compact horizontal row, and `Iconos` uses a 1/1 122px tile. The
@@ -792,14 +498,9 @@ nuevo` recalculates only the active pack membership.
 The GUI also summarizes whether the active pack is ready before play. It checks
 pack metadata, MAME, ROM, capture/plugin state, local session, scoped queue,
 membership and auto-sync state, then shows a player-friendly status for
-practice, competition and upload readiness. For v1/dev bridge, plugin event
-folders are staging. For v2, `userData/events` is only a legacy/CLI fallback and
-is not shown as staging for the active pack. Technical checks stay in
-development details and never expose secrets.
+practice, competition and upload readiness. The global CLI queue is independent
+of a pack's run directory. Technical checks never expose secrets.
 
-This prototype is not packaged, not an installer, and not the final pack picker.
-Pack opening is the first incremental step toward the final pack flow, not
-complete multi-pack management.
 The final direction is documented as a local pack library and player launcher
 in [`docs/launcher-final-ux-blueprint-1.md`](docs/launcher-final-ux-blueprint-1.md).
 
@@ -828,11 +529,10 @@ detalle del juego y actividad local. Añade agrupación por temporadas, vistas d
 portadas/lista/iconos, búsqueda y filtros locales, manual seguro y fallback de
 ranking a `/weeks/<weekId>`.
 
-La competición v2 para packs válidos usa preparación aislada por ejecución:
-la app copia el plugin controlado y `capture.adapter` a
-`userData/runtime/runs/<runId>`, genera `config.lua` y adopta capturas nuevas al
-scope de cuenta + pack. Readiness y diagnose explican modo, plugin, adaptador,
-staging y legacy. Consulta:
+La competición usa una copia aislada de los recursos, el plugin controlado y
+el adaptador. El cierre valida los candidatos antes de crear eventos de la
+cuenta y el pack. Se conservan las autoridades de cada pendiente.
+
 
 - [`docs/mame-pack-plugin-loading-1.md`](docs/mame-pack-plugin-loading-1.md)
 - [`docs/mame-pack-plugin-loading-2.md`](docs/mame-pack-plugin-loading-2.md)
@@ -844,11 +544,8 @@ staging y legacy. Consulta:
 - [`docs/ranking-viewer-1.md`](docs/ranking-viewer-1.md)
 - [`docs/legacy-deprecation-plan.md`](docs/legacy-deprecation-plan.md)
 
-Configuration precedence is:
-
-1. Explicit `config.json`, when present.
-2. `pack.json`, when present.
-3. Safe defaults using shared `userData`.
+The application owns the runtime and HSL origin. A valid v2 pack supplies
+week, game and resource paths. Local settings cannot replace its contract.
 
 Event paths resolve as follows:
 
@@ -858,9 +555,7 @@ Event paths resolve as follows:
    derived below it.
 3. Otherwise the app uses `userData/events`.
 
-For the modern GUI, this resolved file queue is compatibility state unless it
-is explicitly being used as v1/dev bridge staging. The player-facing queue for
-the active account and pack is:
+The GUI uses a separate queue for the active account and pack.
 
 ```text
 userData/players/<playerKey>/packs/<packKey>/events
@@ -923,48 +618,12 @@ It also prints the effective config source, `pack.json` status, resolved
 `userDataDir`, final event paths, and final session file. A missing active pack
 is not fatal by itself in the installed-app model.
 
-`play` activates `hsl-score` explicitly with `-plugins -plugin hsl-score`.
-`practice` does not pass `-plugin hsl-score`, but MAME can still load the plugin
-if it is enabled globally in `plugin.ini`. For clean practice sessions, keep
-`hsl-score` disabled globally and let `play` enable it explicitly.
-
-`diagnose` looks for `plugin.ini` in the MAME working directory and in
-`ini/plugin.ini`. If it finds a line such as `hsl-score 1`, it warns that
-practice may generate pending score events.
-
 ## Launcher CLI
 
-The local app can launch configured MAME games without a GUI:
-
-```powershell
-node app.js play invaders
-node app.js practice invaders
-```
-
-From the repository root, the npm scripts accept the ROM after `--`:
-
-```powershell
-npm.cmd --prefix local/hsl-local-app run play -- invaders
-npm.cmd --prefix local/hsl-local-app run practice -- invaders
-```
-
-`play` is competition mode. It starts MAME with the configured score plugin:
-
-```text
-mame invaders -plugins -plugin hsl-score
-```
-
-That mode can generate pending JSON events through the plugin. `practice`
-starts MAME without `hsl-score`, so it is intended for free play and should not
-generate pending score events.
-
-The current CLI launcher reads the effective development config. For legacy v1
-packs it can still resolve `mame.relativeExecutablePath` relative to the pack,
-but that model is deprecated. The product launcher should read `packVersion: 2`,
-combine the active pack resources with the shared MAME runtime, and avoid
-shipping MAME per pack. Uploads still require `submit` or `submit-all`. Future
-phases can add F12 capture, automatic Game Over capture, official DIP
-enforcement, and explicit save/load/rewind handling.
+Use `node app.js practice invaders` with a configured, valid v2 pack, its ROM
+and a shared MAME runtime. The launcher passes `-noplugins`. Start Protected
+Competition through the GUI so that preflight, isolation and finalization
+run together.
 
 ## MAME plugin setup
 
@@ -974,34 +633,9 @@ The repo copy lives at:
 local/mame-plugin/hsl-score/
 ```
 
-For a playable external pack, the plugin lives inside that pack's MAME folder:
-
-```text
-<PACK_ROOT>/mame/plugins/hsl-score/
-```
-
-Copy `config.example.lua` to `config.lua` inside that plugin folder if you need
-local overrides. The default output path is `events/pending` relative to the
-plugin folder. In the target architecture, competition events should end up in
-shared user data:
-
-```text
-userData/events/pending
-userData/events/sent
-userData/events/failed
-```
-
-Future `play` should prepare or update the plugin config in the active pack so
-the plugin writes to `userData/events/pending`. `practice` should not activate
-`hsl-score` explicitly. This task does not implement that plugin-config rewrite
-yet.
-
-In the current MVP, the app and plugin only communicate through local JSON
-files:
-
-```text
-MAME plugin -> events/pending -> hsl-local-app -> web ingest endpoint
-```
+The launcher prepares a controlled copy and the pack adapter in an isolated
+run directory. Never install them into a user's pack or adopt files from
+an arbitrary plugin queue. See [the protected capture contract](docs/pack-contract-2.md).
 
 The local app moves successfully submitted events to `events/sent`. Controlled
 validation failures move to `events/failed` with a small failure note.
@@ -1029,19 +663,13 @@ launcher settings, and audit fields as planned or pending. Future phases can
 use those declarations for a launcher, hotkeys, Game Over detection, official
 DIPs, and save/load/rewind checks.
 
-## Current scope
-
-This is still an MVP. It includes a basic CLI launcher, but not a GUI, F12
-hotkey, automatic Game Over capture, DIP enforcement, or strong anti-cheat.
-Those should be added in later phases after the internal refactor.
-
 ## Local launcher visual status
 
 The local GUI now has a player-facing first layer for the selected game: a
 contained horizontal hero, title/logo/week, human status chips, local metadata,
 four primary actions, and a compact activity summary. Technical diagnostics,
 runtime paths, scoped queue details, membership internals, readiness checks,
-legacy sync tools, and raw local paths stay in advanced drawers.
+and raw local paths stay in advanced drawers.
 
 See:
 

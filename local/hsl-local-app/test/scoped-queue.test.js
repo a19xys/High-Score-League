@@ -173,7 +173,7 @@ test("scoped queue separates accounts and packs", () => {
   assert.notEqual(resolveScopedQueue(configA, playerA).scopedQueueRoot, resolveScopedQueue(configB, playerA).scopedQueueRoot);
 });
 
-test("applyScopedQueue keeps staging paths and switches active event dirs", () => {
+test("applyScopedQueue switches active dirs without staging adoption", () => {
   const config = baseConfig("C:/tmp");
   const scope = resolveScopedQueue(config, {
     email: "player@example.com",
@@ -184,7 +184,7 @@ test("applyScopedQueue keeps staging paths and switches active event dirs", () =
 
   assert.equal(scoped.eventsPendingDirAbs, scope.scopedPendingDir);
   assert.equal(scoped.eventsRejectedDirAbs, scope.scopedRejectedDir);
-  assert.equal(scoped.stagingEventsPendingDirAbs, config.eventsPendingDirAbs);
+  assert.equal(scoped.stagingEventsPendingDirAbs, undefined);
   assert.equal(scoped.eventsSource, "scoped-user-pack");
 });
 
@@ -208,7 +208,7 @@ test("applyScopedQueue keeps legacy global queue out of v2 staging", () => {
   const scoped = applyScopedQueue(config, scope);
 
   assert.equal(scoped.eventsPendingDirAbs, scope.scopedPendingDir);
-  assert.equal(scoped.stagingEventsPendingDirAbs, null);
+  assert.equal(scoped.stagingEventsPendingDirAbs, undefined);
   assert.equal(scoped.legacyEventsPendingDirAbs, config.eventsPendingDirAbs);
   assert.equal(scoped.eventsSource, "scoped-user-pack");
 });

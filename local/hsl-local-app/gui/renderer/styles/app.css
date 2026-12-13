@@ -3350,10 +3350,6 @@ body {
   color: var(--text-inverse);
 }
 
-.pack-card__legacy {
-  opacity: 0.76;
-}
-
 .pack-card__text h3 {
   font-size: 16px;
 }
@@ -3409,10 +3405,6 @@ body {
   align-self: center;
 }
 
-.pack-card--list .pack-card__status .pack-card__legacy {
-  display: none;
-}
-
 .pack-card--list .pack-card__text h3 {
   font-size: 14px;
   -webkit-line-clamp: 1;
@@ -3450,10 +3442,6 @@ body {
   border-radius: 999px;
   padding: 0;
   color: transparent;
-}
-
-.pack-card--icons .pack-card__status .pack-card__legacy {
-  display: none;
 }
 
 .pack-card--icons .pack-card__media {
@@ -4469,8 +4457,7 @@ button:disabled .ui-icon,
 }
 
 .pack-card--icons .pack-card__text p,
-.pack-card--icons .pack-card__status .badge,
-.pack-card--icons .pack-card__legacy {
+.pack-card--icons .pack-card__status .badge {
   display: none;
 }
 
@@ -4714,10 +4701,6 @@ button:disabled .ui-icon,
 .pack-card--covers .pack-card__status .badge .status-icon.ui-icon,
 .pack-card--list .pack-card__status .badge .status-icon.ui-icon {
   display: none;
-}
-
-.pack-card__legacy {
-  opacity: 0.58;
 }
 
 .pack-card--list {
@@ -4967,8 +4950,7 @@ button:disabled .ui-icon,
   color: var(--warn);
 }
 
-.week-status--warning,
-.week-status--legacy {
+.week-status--warning {
   color: var(--warn);
 }
 
@@ -6320,7 +6302,6 @@ html:not([data-theme="dark"]) .pack-card[role="button"]:hover {
   color: var(--state-success);
 }
 
-.pack-card__status .week-status-badge.week-status--legacy,
 .pack-card__status .week-status-badge.week-status--warning {
   border-color: color-mix(in srgb, var(--state-warning) 46%, var(--border));
   background: color-mix(in srgb, var(--state-warning-bg) 82%, var(--surface));
@@ -6933,7 +6914,7 @@ html:not([data-theme="dark"]) .game-hero-indicator {
   transition: border-color 0.16s ease, box-shadow 0.16s ease, transform 0.16s ease, opacity 0.16s ease;
 }
 
-:is(.play-button, .app-dialog__button--primary):hover:not(:disabled) {
+html :is(.play-button, .app-dialog__button--primary):hover:not(:disabled) {
   border-color: var(--full-primary-hover-border);
   background: var(--full-primary-hover-background);
   box-shadow: var(--full-primary-hover-shadow);

@@ -113,8 +113,8 @@ function summarizePack(config = {}, state = null) {
 
 function summarizeMame(config = {}) {
   return {
-    executablePath: config.mame?.executablePath || config.sharedMameRuntime?.mameExecutablePath || null,
-    pluginName: config.mame?.pluginName || config.pack?.contract?.capture?.pluginName || null,
+    executablePath: config.sharedMameRuntime?.mameExecutablePath || null,
+    pluginName: config.pack?.contract?.capture?.pluginName || null,
     sharedRuntime: config.sharedMameRuntime
       ? {
           available: Boolean(config.sharedMameRuntime.available),
@@ -127,7 +127,7 @@ function summarizeMame(config = {}) {
           warnings: config.sharedMameRuntime.warnings || [],
         }
       : null,
-    workingDir: config.mame?.workingDir || null,
+    workingDir: config.sharedMameRuntime?.runtimeRoot || null,
   };
 }
 
@@ -190,7 +190,6 @@ function buildDiagnosticPayload(config, report, context = {}, options = {}) {
       configSource: config.configSource || null,
       eventQueueRole: config.eventQueueRole || null,
       eventsSource: config.eventsSource || null,
-      requiresSharedMameRuntime: Boolean(config.requiresSharedMameRuntime),
     },
     bridge: state?.bridge || null,
     autoSubmit: context.remoteDiagnostics?.autoSubmit || state?.autoSubmitDiagnostics || null,

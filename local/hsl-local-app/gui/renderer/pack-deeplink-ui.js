@@ -2,6 +2,9 @@ const PACK_ID_PATTERN = /^[a-z0-9][a-z0-9_-]{0,127}$/;
 const INTENT_ID_PATTERN = /^[a-zA-Z0-9-]{1,80}$/;
 const INTENT_STATUSES = new Set([
   "already-current",
+  "clean-install-required",
+  "revision-unknown",
+  "unsupported-pack-version",
   "current-unverified",
   "normal-import",
   "revision-conflict",
@@ -53,6 +56,9 @@ export function packImportResultDialog(status) {
   const allowed = new Set([
     "already-installed",
     "already-current",
+    "clean-install-required",
+    "revision-unknown",
+    "unsupported-pack-version",
     "cancelled",
     "download-integrity-failed",
     "imported",
@@ -67,6 +73,7 @@ export function packImportResultDialog(status) {
     "target-not-current",
     "unexpected-pack-id",
     "updated",
+    "verification-pending",
     "verified",
   ]);
   return { status: allowed.has(status) ? status : "remote-error", type: "pack-deeplink-result" };

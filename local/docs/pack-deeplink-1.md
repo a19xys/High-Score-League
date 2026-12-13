@@ -1,4 +1,4 @@
-# Deep link local de importación de packs v1
+# Enlace de importación de packs de formato 2
 
 ## Contrato estable
 
@@ -14,7 +14,7 @@ La gramática exacta exige `scheme=highscoreleague:`, host `import-pack`, un ún
 ^[a-z0-9][a-z0-9_-]{0,127}$
 ```
 
-El URI sólo transporta `packId`. Nunca transporta URL de descarga, ruta local, token, hash, tamaño, object key, proveedor de almacenamiento, `gameId` ni `weekId`. Estas identidades no son intercambiables: `packId` identifica la unidad instalable; `gameId`, el juego; y `weekId`, la jornada competitiva. La regex remota no cambia la compatibilidad de los packs locales legacy.
+El URI sólo transporta `packId`. Nunca transporta URL de descarga, ruta local, token, hash, tamaño, object key, proveedor de almacenamiento, `gameId` ni `weekId`. Estas identidades no son intercambiables: `packId` identifica la unidad instalable; `gameId`, el juego; y `weekId`, la jornada competitiva.
 
 ## Arranque e instancia única
 
@@ -61,11 +61,15 @@ No cruza al renderer la URL original, `downloadUrl`, token, ruta temporal ni una
 
 ## Autoridad local antes de red
 
-Antes de sesión o red, `librarySnapshotAuthority` refresca la Biblioteca y compara el `packId` canónico exacto. Si ya está instalado, termina con `already-installed` y no resuelve sesión, descarga ni crea temporales. Si el directorio no está configurado o disponible, devuelve `library-unavailable` y reutiliza el selector actual de Biblioteca; el intent permanece pendiente para reanudarlo tras una elección válida. El importador conserva su barrera contra duplicados para carreras.
+La biblioteca se refresca antes del descriptor. El formato incompatible,
+la revisión sin sustitución segura, el conflicto y la autoridad inconcluyente
+se explican sin iniciar una actualización. Una copia exacta solo está al día
+si publicación, manifiesto verificado y recibo concuerdan. Si la biblioteca
+no está disponible se ofrece el selector antes de continuar.
 
-## Contrato remoto reservado
+## Contrato remoto
 
-El cliente queda preparado para un endpoint futuro, todavía no desplegado por esta tarea:
+El launcher solicita el descriptor por el canal autenticado de HSL.
 
 ```http
 GET /api/launcher/packs/<packId>/download
@@ -97,7 +101,7 @@ Los errores HTTP conservan la autoridad de cada frontera: en el endpoint HSL aut
 
 ## Estado operativo posterior
 
-El endpoint `/api/launcher/packs/<packId>/download` ya existe y la distribución privada mediante Supabase + R2 está operativa. Se completó un E2E real con el pack `space-invaders-s1-w1-r1`.
+El endpoint `/api/launcher/packs/<packId>/download` entrega el descriptor. La prueba anterior con r1 solo describe esa revisión y su fecha. Para acreditar la disponibilidad de r2 hace falta una descarga oficial independiente.
 
 ## Streaming, verificación e importación
 
@@ -106,18 +110,22 @@ El artefacto se lee por chunks desde `ReadableStream` y se escribe en un ZIP ale
 Tras verificar, el ZIP pasa al importador existente:
 
 ```js
-importPackFromZip(zipPath, config, { expectedPackId })
+importPackFromZip(zipPath, config, { expectedPackId, requireOfficialManifest: true })
 ```
 
 La validación temporal exige `pack.json.packId === expectedPackId` antes del rename atómico; si no, lanza `PackImportError` con `unexpected_pack_id`. Las importaciones manuales omiten esa opción y mantienen su contrato anterior. El ZIP remoto y su directorio temporal se eliminan en `finally` tanto en éxito como en error, cancelación, fallo de integridad o rechazo del importador.
 
-La ruta de éxito reutiliza `importPackFromZipForGui`/`activateImportedPack`: refresca `librarySnapshotAuthority`, localiza la ruta final, activa el pack y obtiene el nuevo estado del launcher. No existe una segunda autoridad de selección o membership.
+Antes de instalar se validan perfil, identidad y manifiesto en el temporal. Se vuelve a verificar el destino y se contrasta su hash con el del temporal antes de guardar el recibo. Solo entonces `activateImportedPack` refresca la biblioteca, selecciona el pack y devuelve el estado. Un fallo de persistencia conserva el destino y devuelve `verification-pending`.
 
 ## Resultados de producto
 
 La frontera devuelve una clasificación segura, sin excepciones crudas:
 
 ```text
+unsupported-pack-version
+clean-install-required
+revision-unknown
+verification-pending
 imported
 already-installed
 cancelled
@@ -131,7 +139,7 @@ invalid-pack
 unexpected-pack-id
 ```
 
-Un 404/410/503 se presenta como pack no disponible. Un fallo de transporte se presenta como falta de conexión; un fallo de tamaño/hash como integridad; un ZIP rechazado por el importador como pack inválido. `invalid-pack` queda reservado a contenido que el importador ha inspeccionado y rechazado. Un fallo local creando o escribiendo el temporal, incluidos errores de filesystem o `download_io_failed`, produce `remote-error`. Un duplicado detectado al finalizar converge a `already-installed`. Ninguno de estos fallos modifica por sí solo la autoridad global de conectividad HSL.
+Un 404/410/503 se presenta como pack no disponible. Un fallo de transporte se presenta como falta de conexión; un fallo de tamaño/hash como integridad; un ZIP rechazado por el importador como pack inválido. `invalid-pack` queda reservado a contenido que el importador ha inspeccionado y rechazado. Un fallo local creando o escribiendo el temporal, incluidos errores de filesystem o `download_io_failed`, produce `remote-error`. Una colisión de carpeta produce `installation-conflict`. Un duplicado de ID solo se acredita si la inspección oficial y los archivos locales coinciden y hay recibo válido. Ninguno de estos fallos modifica por sí solo la autoridad global de conectividad HSL.
 
 ## Registro Windows NSIS
 
@@ -160,7 +168,7 @@ Usar un installer local en una cuenta o VM desechable; no publicar el artefacto 
 3. Repetir con launcher abierto y luego minimizado. No debe aparecer una segunda ventana; la primaria se restaura y enfoca.
 4. Abrir MAME y lanzar el enlace. No debe interrumpirse la partida; el diálogo aparece al volver y liberarse `busy`.
 5. Repetir con otro modal/selector abierto. El modal no se sustituye y el intent se presenta después.
-6. Usar un `packId` ya instalado. Debe mostrar “Este pack ya está en tu biblioteca” con cero red.
+6. Repetir con publicación confirmada, instalación íntegra y recibo concordante. Debe devolver `already-current` sin descargar. Repetir con copia manual y verificarla mediante el artefacto oficial.
 7. Sin endpoint remoto, confirmar un pack no instalado. Debe mostrar “no disponible”, sin crash, carpeta parcial ni ZIP residual.
 8. Probar Biblioteca ausente: elegir una carpeta válida y comprobar que reaparece el mismo intent.
 9. Desinstalar y confirmar que `reg query HKCU\Software\Classes\highscoreleague /s` ya no encuentra la clave.
@@ -174,10 +182,10 @@ El protocolo no cambia. Cuando el `packId` solicitado es el
 launcher compara identidades exactas y usa `weekId + gameId` como familia; no
 interpreta números ni sufijos del identificador.
 
-Una revisión old produce `update-available` y sólo descarga después de que el
-jugador pulse **Actualizar**. Cancelar conserva old para Practice. El target ya
-instalado y con provenance produce `already-current` y cero descargas; si fue
-instalado manualmente, la ruta oficial descarga y verifica el artifact antes de
-crear provenance. Copias locales ambiguas producen `revision-conflict` sin
-elegir ni borrar carpetas. La implementación completa está en
+Si hay una única revisión anterior gestionable y verificada, el launcher
+ofrece `update-available` y espera la confirmación. Cancelar mantiene la copia
+anterior para Practice. Para `already-current` se exigen publicación vigente,
+manifiesto íntegro y recibo concordante. La copia manual exacta se verifica
+con el artefacto oficial. Las copias ambiguas producen `revision-conflict`.
+La implementación completa está en
 [`remote-pack-revision-import-1.md`](remote-pack-revision-import-1.md).

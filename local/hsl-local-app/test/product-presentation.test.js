@@ -133,13 +133,14 @@ test("membership checking requires a current request and temporary failure is st
   assert.equal(deriveMembershipPresentation({ status: "no_session" }, { hasSession: false }).status, "no_session");
 });
 
-test("pack presentation prioritizes duplicate, keeps legacy as warning and separates practice-only", async () => {
+test("pack presentation separates incompatible, duplicate and practice-only packs", async () => {
   const { derivePackPresentation } = await presentationApi();
   const ready = { canPlayCompetition: true, canPractice: true, checks: [], status: "ready" };
   assert.equal(derivePackPresentation({ game: { duplicateGroup: true }, readiness: ready }).status, "duplicate");
-  const legacy = derivePackPresentation({ game: {}, readiness: ready, bridge: { deprecated: true } });
-  assert.equal(legacy.status, "legacy");
-  assert.equal(legacy.severity, "warning");
+  const incompatible = derivePackPresentation({ game: {}, bridge: { errorCode: "unsupported_pack_version" } });
+  assert.equal(incompatible.status, "invalid");
+  assert.equal(incompatible.severity, "blocked");
+  assert.match(incompatible.description, /formato 2/);
   assert.equal(derivePackPresentation({ game: {}, readiness: { ...ready, canPlayCompetition: false } }).status, "practice-only");
   assert.equal(derivePackPresentation({ game: {}, readiness: { ...ready, canPractice: false } }).severity, "blocked");
 });

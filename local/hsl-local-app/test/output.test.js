@@ -20,8 +20,8 @@ test("printHelp groups the MVP CLI flow commands", () => {
   const output = captureConsole(() => printHelp());
 
   assert.match(output, /Diagnostico:\n  node app\.js diagnose/);
-  assert.match(output, /Desarrollo:\n  node app\.js sync-plugin \[--dry-run\]/);
-  assert.match(output, /Juego:\n  node app\.js play <rom>\n  node app\.js practice <rom>/);
+  assert.doesNotMatch(output, /sync-plugin|app\.js play /);
+  assert.match(output, /Juego:\n  node app\.js practice <rom>/);
   assert.match(output, /Eventos:[\s\S]*node app\.js scan \[pending\|sent\|failed\]/);
   assert.match(output, /Cuenta:[\s\S]*node app\.js auth-status/);
   assert.doesNotMatch(output, /auth-token/);

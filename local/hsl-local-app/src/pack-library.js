@@ -5,10 +5,13 @@ const path = require("node:path");
 const {
   LIBRARY_ROOT_CLASSIFICATIONS,
   isValidLibraryRootClassification,
+  getDirectoryKey,
   readPackDirectory,
 } = require("./pack-directory");
 const { loadPackFromDir } = require("./pack");
+const { verifyCompetitionManifest } = require("./competition-manifest");
 const { isRevisionManagedPack } = require("./pack-revision-status");
+const { hasPendingPackUpdate } = require("./remote-pack-update");
 
 function hashId(value, prefix) {
   return `${prefix}_${crypto.createHash("sha1").update(value).digest("hex").slice(0, 14)}`;
@@ -74,11 +77,10 @@ function getFavoriteKey(pack, packDir) {
 }
 
 function getMissingRomMessage(pack) {
-  const isPackV2 = pack?.packVersion === 2 || pack?.contract?.version === 2;
   const rom = pack?.rom;
   const romDir = pack?.contract?.mame?.romDir;
 
-  if (!isPackV2 || !rom || !romDir) {
+  if (!rom || !romDir) {
     return null;
   }
 
@@ -106,11 +108,9 @@ function buildLibraryPackItem(directory, packDir, packResult) {
   const assets = pack.metadata?.assets || {};
 
   return {
-    contractStatus: pack.contractStatus || null,
+    errorCode: packResult.code || null,
     cover: assetForLibrary(assets.cover),
     developer: pack.metadata?.developer || null,
-    deprecated: pack.deprecated === true,
-    deprecationReason: pack.deprecationReason || null,
     errors,
     gameId: pack.gameId || null,
     genre: pack.metadata?.genre || [],
@@ -118,7 +118,8 @@ function buildLibraryPackItem(directory, packDir, packResult) {
     icon: assetForLibrary(assets.icon),
     id: hashId(`${directory.id}|${packDir}`, "pack"),
     instanceKey: hashId(path.resolve(packDir).toLowerCase(), "instance"),
-    favoriteKey: getFavoriteKey(pack, packDir),
+    favoriteKey: packResult.code ? null : getFavoriteKey(pack, packDir),
+    favoriteDisabled: Boolean(packResult.code),
     locationId: directory.id,
     logo: assetForLibrary(assets.logo),
     packDir,
@@ -126,7 +127,6 @@ function buildLibraryPackItem(directory, packDir, packResult) {
     packPath: pack.packPath || path.join(packDir, "pack.json"),
     packVersion: pack.packVersion || null,
     publisher: pack.metadata?.publisher || null,
-    replacement: pack.replacement || null,
     revisionManaged: isRevisionManagedPack(pack),
     rom: pack.rom || null,
     seasonId: pack.seasonId || null,
@@ -135,7 +135,7 @@ function buildLibraryPackItem(directory, packDir, packResult) {
     shortDescription: pack.metadata?.shortDescription || null,
     status,
     subtitle: getPackSubtitle(pack),
-    title: getPackTitle(pack),
+    title: packResult.code ? path.basename(packDir) : getPackTitle(pack),
     warnings,
     weekId: pack.weekId || null,
     weekNumber: pack.weekNumber || null,
@@ -177,7 +177,7 @@ function groupDuplicatePackIds(packs) {
     return packs;
   }
 
-  const message = "Hay otro pack con el mismo packId. Cambia el packId o elimina el duplicado.";
+  const message = "Hay otro pack con el mismo packId. Revisa las ubicaciones antes de continuar.";
 
   return packs.map((pack) => {
     const key = pack.packId ? String(pack.packId).trim().toLowerCase() : "";
@@ -313,7 +313,17 @@ async function scanDirectory(directoryState, options = {}) {
         continue;
       }
 
-      packs.push(buildLibraryPackItem(directory, packDir, result));
+      const item = buildLibraryPackItem(directory, packDir, result);
+      // Verify covered bytes during the asynchronous scan, never on a renderer tick.
+      if (item.revisionManaged && item.status !== "error") {
+        try {
+          const manifest = await verifyCompetitionManifest(result.pack);
+          item.verifiedManifestSha256 = manifest.manifestSha256;
+        } catch (error) {
+          item.manifestError = error.code || "invalid_manifest";
+        }
+      }
+      packs.push(item);
     } catch (error) {
       packs.push({
         cover: null,
@@ -355,6 +365,13 @@ async function scanPackLibrary(config) {
   const scan = await scanDirectory(state);
   const directory = scan.directory;
   const packs = scan.packs;
+  for (const pack of packs) {
+    if (!pack.revisionManaged) continue;
+    const multiple = packs.some((other) => other !== pack && other.weekId === pack.weekId && other.gameId === pack.gameId);
+    if (multiple || (config.userDataDir && await hasPendingPackUpdate(config, getDirectoryKey(directory.path), path.basename(pack.packDir)))) {
+      pack.revisionConflict = true;
+    }
+  }
   const warnings = [
     state.error,
     ...(directory?.warnings || []),

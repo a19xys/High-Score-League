@@ -79,17 +79,19 @@ test("BrowserWindow validates JUGAR and library interaction states in light and 
     assert.notEqual(theme.hovered.backgroundImage, theme.normal.backgroundImage);
     assert.equal(theme.focused.focusVisible, true);
     assert.notEqual(theme.focused.outline, theme.normal.outline);
-    assert.equal(sameRect(theme.normal.rect, theme.active.rect), true);
+    // :active translates the button by 1 CSS pixel without changing its size.
+    assert.deepEqual(theme.active.rect, { ...theme.normal.rect, top: theme.normal.rect.top + 1 });
     assert.notEqual(theme.active.transform, theme.normal.transform);
     assert.equal(theme.dialogNormal.filter, "none");
     assert.equal(theme.dialogHover.filter, "none");
     assert.doesNotMatch(theme.dialogNormal.transitionProperty, /(^|,\s*)all($|,)/);
     assert.equal(sameRect(theme.dialogNormal.rect, theme.dialogHover.rect), true);
     assert.equal(sameRect(theme.dialogNormal.rect, theme.dialogFocused.rect), true);
-    assert.equal(sameRect(theme.dialogNormal.rect, theme.dialogActive.rect), true);
+    assert.deepEqual(theme.dialogActive.rect, { ...theme.dialogNormal.rect, top: theme.dialogNormal.rect.top + 1 });
     assert.notEqual(theme.dialogHover.backgroundImage, theme.dialogNormal.backgroundImage);
     assert.notEqual(theme.dialogHover.borderColor, theme.dialogNormal.borderColor);
     assert.notEqual(theme.dialogHover.boxShadow, theme.dialogNormal.boxShadow);
+    assert.equal(theme.dialogNormal.focusVisible, false);
     assert.equal(theme.dialogFocused.focusVisible, true);
     assert.notEqual(theme.dialogFocused.outline, theme.dialogNormal.outline);
     assert.notEqual(theme.dialogActive.transform, theme.dialogNormal.transform);

@@ -1,6 +1,5 @@
 const os = require("node:os");
 const path = require("node:path");
-const { resolvePackMamePaths } = require("./pack");
 
 function getHomeDir(options = {}) {
   return options.homeDir || options.env?.HOME || options.env?.USERPROFILE || os.homedir();
@@ -94,15 +93,8 @@ function resolveRuntimePaths(config = {}, pack = null, options = {}) {
   const context = { appDir, packRoot, userDataDir };
   const eventDirs = resolveEventDirs(config, context);
   const sessionFileAbs = resolvePathValue(config.sessionFile || "userData/session.json", context);
-  let mame = config.mame;
-
-  if (!mame && (pack?.mame || pack?.packVersion === 2 || pack?.contract?.version === 2)) {
-    mame = resolvePackMamePaths(pack, context.packRoot);
-  }
-
   return {
     ...eventDirs,
-    mame,
     packRoot,
     sessionFileAbs,
     userDataDir,

@@ -1,5 +1,7 @@
 # Backlog canónico pre-release del launcher — 4V.0
 
+> Documento histórico. Las referencias al formato de pack 1, MAME incluido, copia manual del plugin o captura antigua han quedado sustituidas por [el contrato vigente](pack-contract-v1-retirement-1.md).
+
 ## 1. Resumen ejecutivo
 
 Este documento reconstruye el backlog visual y funcional del launcher a partir

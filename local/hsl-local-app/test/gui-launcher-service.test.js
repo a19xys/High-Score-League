@@ -6,7 +6,6 @@ const os = require("node:os");
 const path = require("node:path");
 const { pathToFileURL } = require("node:url");
 const {
-  adoptNewStagingEvents,
   activateLibraryPack,
   cancelChoosePackDirectory,
   classifyFailureReason,
@@ -19,7 +18,6 @@ const {
   importPackFromFolderForGui,
   importPackFromZipForGui,
   inspectPackDeepLinkLocalState,
-  listPendingFileSnapshot,
   notifyScoreAdopted,
   openConfiguredPackDirectory,
   openPackManual,
@@ -46,7 +44,7 @@ const { scanPackLibrary } = require("../src/pack-library");
 const { readLibrarySelection, writeLibrarySelection } = require("../src/library-selection");
 const { writeLastOpenedPack } = require("../src/recent-packs");
 const { verifyCompetitionManifest, writeCompetitionManifest } = require("../src/competition-manifest");
-const { writePackProvenanceReceipt } = require("../src/pack-provenance");
+const { getPackProvenanceReceiptPath, writePackProvenanceReceipt } = require("../src/pack-provenance");
 const { loadPackFromDir } = require("../src/pack");
 const { createSessionResult } = require("../src/session-result");
 const { canonicalPath } = require("../test-support/canonical-path.cjs");
@@ -90,28 +88,12 @@ test("login service preserves a safe persistence classification and the real sta
 
 async function writeValidPack(root) {
   const packDir = path.join(root, "hsl-invaders");
-  await fsp.mkdir(packDir, { recursive: true });
-  await fsp.writeFile(path.join(packDir, "pack.json"), JSON.stringify(validPack()), "utf8");
+  await writeValidV2PackDir(packDir, { packId: "space-invaders-week-1" });
   return packDir;
 }
 
 function validPack() {
-  return {
-    packVersion: 1,
-    packId: "space-invaders-week-1",
-    gameId: "space-invaders",
-    rom: "invaders",
-    weekId: "week-1",
-    webBaseUrl: "https://high-score-league.example",
-    mame: {
-      relativeExecutablePath: "mame/mame.exe",
-      workingDir: "mame",
-      pluginName: "hsl-score",
-    },
-    plugin: {
-      name: "hsl-score",
-    },
-  };
+  return { ...validV2Pack(), packId: "space-invaders-week-1" };
 }
 
 function validV2Pack() {
@@ -519,7 +501,7 @@ test("launcher service prepares isolated plugin run for v2 competition", async (
   assert.match(service, /prepareV2CompetitionRun/);
   assert.match(service, /finalizeCompetitionRun\)\(preparedRun/);
   assert.match(service, /preparedRun\.runId/);
-  assert.match(service, /launchMameDetailed\(launchConfig/);
+  assert.match(service, /launchMameDetailed\)\(launchConfig/);
   assert.match(service, /Salida MAME relevante/);
   assert.equal(/Competicion v2 bloqueada: falta cargar el plugin/.test(service), false);
 });
@@ -2413,44 +2395,7 @@ test("eventResultToQueueItem can include failed recovery metadata", () => {
   assert.equal(JSON.stringify(row).includes("access_token"), false);
 });
 
-test("adoptNewStagingEvents leaves legacy staging files in place", async () => {
-  await withTempDir(async (dir) => {
-    const staging = path.join(dir, "staging");
-    const scoped = path.join(dir, "scoped");
-    await fsp.mkdir(staging, { recursive: true });
-    await fsp.mkdir(scoped, { recursive: true });
-    await fsp.writeFile(path.join(staging, "old.json"), JSON.stringify({ score: 1 }), "utf8");
-    const snapshot = await listPendingFileSnapshot(staging);
-
-    const result = await adoptNewStagingEvents(staging, scoped, snapshot, Date.now());
-
-    assert.deepEqual(result.adopted, []);
-    assert.deepEqual(result.skippedLegacy, ["old.json"]);
-    assert.equal(await fsp.readFile(path.join(staging, "old.json"), "utf8"), JSON.stringify({ score: 1 }));
-  });
-});
-
-test("adoptNewStagingEvents moves new staging files safely", async () => {
-  await withTempDir(async (dir) => {
-    const staging = path.join(dir, "staging");
-    const scoped = path.join(dir, "scoped");
-    await fsp.mkdir(staging, { recursive: true });
-    await fsp.mkdir(scoped, { recursive: true });
-    await fsp.writeFile(path.join(scoped, "new.json"), "existing", "utf8");
-    const snapshot = await listPendingFileSnapshot(staging);
-    await fsp.writeFile(path.join(staging, "new.json"), "new-score", "utf8");
-
-    const result = await adoptNewStagingEvents(staging, scoped, snapshot, Date.now() - 1000);
-
-    assert.equal(result.adopted.length, 1);
-    assert.equal(result.adopted[0].restoredFilename, "new__2.json");
-    assert.equal(await fsp.readFile(path.join(scoped, "new.json"), "utf8"), "existing");
-    assert.equal(await fsp.readFile(path.join(scoped, "new__2.json"), "utf8"), "new-score");
-    await assert.rejects(() => fsp.access(path.join(staging, "new.json")));
-  });
-});
-
-test("legacy close adoption emits one immediate causal submit intent only for new files", () => {
+test("la finalización notifica una sola vez cuando se adoptan candidatos", () => {
   const requests = [];
   const options = { onScoreAdopted(event) { requests.push(event); } };
   assert.equal(notifyScoreAdopted(options, { adopted: [] }, "close"), false);
@@ -2579,52 +2524,15 @@ test("readPackForGui reports pack validation errors", async () => {
     const result = readPackForGui(dir);
 
     assert.equal(result.ok, false);
-    assert.equal(result.code, "invalid_pack");
-    assert.ok(result.errors.some((item) => /gameId/.test(item)));
-    assert.ok(result.errors.some((item) => /mame/.test(item)));
+    assert.equal(result.code, "unsupported_pack_version");
+    assert.match(result.errors[0], /formato de pack 1/);
   });
 });
 
-test("deriveOpenedPackConfig resolves MAME and plugin queue from the opened pack", async () => {
-  await withTempDir(async (dir) => {
-    const pack = {
-      ...validPack(),
-      packPath: path.join(dir, "pack.json"),
-      packRoot: dir,
-    };
-    const baseConfig = {
-      clientVersion: "0.1.0",
-      configExists: true,
-      configPath: path.join(dir, "app", "config.json"),
-      configSource: "config.json",
-      defaultWeekId: "dev-week",
-      eventsPendingDirAbs: path.join(dir, "dev", "pending"),
-      sessionFileAbs: path.join(dir, "userData", "session.json"),
-      supabaseAnonKey: "anon-key",
-      supabaseUrl: "https://example.supabase.co",
-      userDataDir: path.join(dir, "userData"),
-      globalWebBaseUrl: "https://dev.example",
-      webBaseUrl: "https://dev.example",
-    };
-
-    const config = deriveOpenedPackConfig(baseConfig, pack);
-    const packMameRoot = path.join(dir, "mame");
-
-    assert.equal(config.configSource, "pack abierto");
-    assert.equal(config.defaultWeekId, "week-1");
-    assert.equal(config.webBaseUrl, "https://dev.example");
-    assert.equal(config.pack.webBaseUrl, "https://dev.example");
-    assert.equal(config.pack.declaredWebBaseUrl, "https://high-score-league.example");
-    assert.match(config.pack.metadataWarnings.join(" "), /no coincide con el origen HSL/);
-    assert.equal(config.mame.executablePath, path.join(packMameRoot, "mame.exe"));
-    assert.equal(config.mame.workingDir, packMameRoot);
-    assert.equal(config.mame.pluginName, "hsl-score");
-    assert.equal(config.eventsPendingDirAbs, path.join(packMameRoot, "plugins", "hsl-score", "events", "pending"));
-    assert.equal(config.eventsSentDirAbs, path.join(packMameRoot, "plugins", "hsl-score", "events", "sent"));
-    assert.equal(config.eventsFailedDirAbs, path.join(packMameRoot, "plugins", "hsl-score", "events", "failed"));
-    assert.equal(config.sessionFileAbs, baseConfig.sessionFileAbs);
-    assert.equal(config.configPath, baseConfig.configPath);
-  });
+test("deriveOpenedPackConfig rechaza una configuración v1 incluso con MAME externo", () => {
+  assert.throws(() => deriveOpenedPackConfig({ mame: { workingDir: "." } }, {
+    packVersion: 1, mame: { relativeExecutablePath: "mame.exe", workingDir: "." },
+  }), /formato 2/);
 });
 
 test("pack webBaseUrl is audited and never overrides the trusted launcher origin", async () => {
@@ -2636,7 +2544,7 @@ test("pack webBaseUrl is audited and never overrides the trusted launcher origin
     };
     for (const declared of [undefined, "https://hsl.example/path", "https://foreign.example", "not-a-url", "https://hsl.example?source=pack", "https://user:secret@hsl.example"]) {
       const pack = {
-        ...validPack(),
+        ...validPack(), contract: { version: 2 },
         packPath: path.join(dir, "pack.json"),
         packRoot: dir,
         webBaseUrl: declared,
@@ -2662,7 +2570,7 @@ test("historical published pack metadata stays clean while launcher networking r
       userDataDir: path.join(dir, "userData"),
       webBaseUrl: canonicalOrigin,
     }, {
-      ...validV2Pack(),
+      ...validV2Pack(), contract: { version: 2 },
       errors: [],
       metadataWarnings: [],
       packId: "space-invaders-s1-w1-r1",
@@ -2758,15 +2666,10 @@ test("deriveOpenedPackConfig keeps packVersion 2 on shared-runtime pending paths
 
     const config = deriveOpenedPackConfig(baseConfig, loaded.pack);
 
-    assert.equal(config.requiresSharedMameRuntime, true);
-    assert.equal(config.mame.executablePath, null);
-    assert.equal(config.mame.workingDir, null);
-    assert.equal(config.mame.pluginName, "hsl-score");
-    assert.equal(config.mameSource, "shared-runtime-pending");
+    assert.equal(config.mame, undefined);
+    assert.equal(config.pack.contract.capture.pluginName, "hsl-score");
     assert.equal(config.eventQueueRole, "legacy-global");
     assert.equal(config.eventsPendingDirAbs, baseConfig.eventsPendingDirAbs);
-    assert.equal(config.legacyEventsPendingDirAbs, baseConfig.eventsPendingDirAbs);
-    assert.equal(config.pack.contractStatus, "current");
   });
 });
 
@@ -2778,7 +2681,7 @@ test("readPackForGui loads a valid packVersion 2 folder", async () => {
 
     assert.equal(result.ok, true);
     assert.equal(result.pack.packVersion, 2);
-    assert.equal(result.pack.contractStatus, "current");
+    assert.equal(result.pack.contract.version, 2);
     assert.equal(result.pack.contract.mame.romDir, path.join(dir, "roms"));
     assert.equal(result.pack.contract.capture.adapterPath, path.join(dir, "scripts", "invaders.lua"));
   });
@@ -3432,7 +3335,7 @@ test("importPackFromZipForGui importa, reescanea y activa por ruta final", async
   });
 });
 
-test("deep link ya instalado se resuelve por librarySnapshotAuthority y hace cero fetches", async () => {
+test("un recibo por sí solo no hace gestionable una copia de Practice", async () => {
   await withTempDir(async (dir) => {
     const config = { hslOrigin: "https://high-score-league.example", userDataDir: path.join(dir, "userData") };
     const libraryRoot = path.join(dir, "library");
@@ -3452,14 +3355,14 @@ test("deep link ya instalado se resuelve por librarySnapshotAuthority y hace cer
     });
     assert.equal(local.libraryReady, true);
     assert.equal(local.packId, "remote-pack");
-    assert.equal(local.status, "already-current");
+    assert.equal(local.status, "clean-install-required");
     assert.equal(local.exactPack.packId, "remote-pack");
-    assert.equal(result.status, "already-current");
+    assert.equal(result.status, "clean-install-required");
     assert.equal(fetches, 0);
   });
 });
 
-test("deep link reconoce como current una revisión oficial legacy con provenance de artifact", async () => {
+test("Protected sin manifiesto y con recibo histórico nulo no acredita la revisión publicada", async () => {
   await withTempDir(async (dir) => {
     const packId = "space-invaders-legacy-r1";
     const config = { hslOrigin: "https://high-score-league.example", userDataDir: path.join(dir, "userData") };
@@ -3477,12 +3380,16 @@ test("deep link reconoce como current una revisión oficial legacy con provenanc
       automatic: { version: 1, strategy: "fixture-v1" },
     };
     await writeValidV2PackDir(packDir, { capture: protectedCapture, mame: protectedMame, packId });
-    await writePackProvenanceReceipt(config, {
+    const file = getPackProvenanceReceiptPath(config, packId);
+    await fsp.mkdir(path.dirname(file), { recursive: true });
+    const historical = JSON.stringify({
+      version: 1, importedAt: "2026-08-25T10:00:00.000Z",
       artifactSha256: "a".repeat(64),
       artifactSizeBytes: 123,
       competitionManifestSha256: null,
       packId,
     });
+    await fsp.writeFile(file, historical);
     await setPackDirectory(config, libraryRoot);
     setCompetitionAuthorityProvider({
       getWeekCapability: () => ({ currentConclusive: true, publishedPackId: packId, weekId: "week-1" }),
@@ -3490,7 +3397,8 @@ test("deep link reconoce como current una revisión oficial legacy con provenanc
     try {
       resetLibrarySnapshotAuthorityForTests();
       const local = await inspectPackDeepLinkLocalState(packId, { config });
-      assert.equal(local.status, "already-current");
+      assert.equal(local.status, "clean-install-required");
+      assert.equal(await fsp.readFile(file, "utf8"), historical);
     } finally {
       setCompetitionAuthorityProvider(null);
       resetLibrarySnapshotAuthorityForTests();
@@ -3560,6 +3468,13 @@ test("deep link clasifica old→target, target manual/verificado y dual local si
       resetLibrarySnapshotAuthorityForTests();
       const current = await inspectPackDeepLinkLocalState(targetPackId, { config });
       assert.equal(current.status, "already-current");
+      setCompetitionAuthorityProvider(null);
+      assert.equal((await inspectPackDeepLinkLocalState(targetPackId, { config })).status, "revision-unknown");
+      setCompetitionAuthorityProvider({
+        getWeekCapability: () => ({ currentConclusive: true, publishedPackId: targetPackId }),
+      });
+      await fsp.writeFile(path.join(targetDir, "roms", "invaders.zip"), "changed");
+      assert.equal((await inspectPackDeepLinkLocalState(targetPackId, { config })).status, "clean-install-required");
     } finally {
       setCompetitionAuthorityProvider(null);
       resetLibrarySnapshotAuthorityForTests();
@@ -3583,7 +3498,7 @@ test("deep link sin Biblioteca disponible falla antes de sesión, red y temporal
   });
 });
 
-test("product path deep link descarga, verifica, importa, refresca y activa el pack", async () => {
+test("product path descarga, verifica y activa en otra biblioteca conservando r1 y su recibo histórico", async (t) => {
   await withTempDir(async (dir) => {
     const config = {
       hslOrigin: "https://high-score-league.example",
@@ -3596,8 +3511,42 @@ test("product path deep link descarga, verifica, importa, refresca y activa el p
     const tempBaseDir = path.join(dir, "remote-temp");
     await fsp.mkdir(libraryRoot, { recursive: true });
     await fsp.mkdir(tempBaseDir, { recursive: true });
+    const previousLibrary = path.join(dir, "previous-library");
+    const previous = path.join(previousLibrary, "r1");
+    const previousId = "space-invaders-s1-w1-r1";
+    await writeValidV2PackDir(previous, {
+      packId: previousId,
+      mame: {
+        ...validV2Pack().mame,
+        profiles: {
+          practice: { launchArgs: [] },
+          competition: { cfgPath: "cfg", launchArgs: ["-video", "bgfx", "-bgfx_screen_chains", "crt-geom"] },
+        },
+      },
+    });
+    const previousBytes = await fsp.readFile(path.join(previous, "pack.json"));
+    const historicalPath = getPackProvenanceReceiptPath(config, previousId);
+    const historical = JSON.stringify({
+      version: 1, packId: previousId, artifactSha256: "a".repeat(64), artifactSizeBytes: 123,
+      competitionManifestSha256: null, importedAt: "2026-08-25T10:00:00.000Z",
+    });
+    await fsp.mkdir(path.dirname(historicalPath), { recursive: true });
+    await fsp.writeFile(historicalPath, historical);
+    setCompetitionAuthorityProvider({
+      getWeekCapability: () => ({ currentConclusive: true, publishedPackId: "remote-pack", weekId: "week-1" }),
+    });
+    t.after(() => {
+      setCompetitionAuthorityProvider(null);
+      resetLibrarySnapshotAuthorityForTests();
+    });
+    await setPackDirectory(config, previousLibrary);
+    assert.equal((await inspectPackDeepLinkLocalState("remote-pack", { config })).status, "clean-install-required");
     await setPackDirectory(config, libraryRoot);
-    await writeValidV2PackDir(sourcePack, { packId: "remote-pack" });
+    await writeValidV2PackDir(sourcePack, {
+      packId: "remote-pack",
+      mame: { ...validV2Pack().mame, profiles: { competition: { integrity: { version: 1, mameVersion: "0.287", dips: [] } } } },
+      capture: { ...validV2Pack().capture, automatic: { version: 1, strategy: "fixture-v1" } },
+    });
     await fsp.mkdir(path.join(sourcePack, "artwork"), { recursive: true });
     const loadedSource = loadPackFromDir(sourcePack);
     assert.equal(loadedSource.loaded, true);
@@ -3606,11 +3555,11 @@ test("product path deep link descarga, verifica, importa, refresca y activa el p
     const zipBytes = await fsp.readFile(zipPath);
     const digest = crypto.createHash("sha256").update(zipBytes).digest("hex");
     const calls = [];
-    const result = await importPackFromDeepLinkForGui("remote-pack", {
+    const options = {
       config,
       fetchImpl: async (url, init) => {
         calls.push({ headers: init.headers, url: String(url) });
-        if (calls.length === 1) {
+        if (calls.length % 2 === 1) {
           return new Response(JSON.stringify({
             artifact: {
               downloadUrl: "https://objects.example/remote-pack.zip?signature=secret",
@@ -3635,8 +3584,9 @@ test("product path deep link descarga, verifica, importa, refresca y activa el p
         },
       }),
       tempBaseDir,
-    });
-
+    };
+    const result = await importPackFromDeepLinkForGui("remote-pack", options);
+    assert.equal(result.state.activePack.revisionStatus, "current");
     assert.equal(result.status, "imported");
     assert.equal(result.state.selection.activeInstanceKey, result.state.activePack.instanceKey);
     assert.equal(result.state.activePack.packId, "remote-pack");
@@ -3645,6 +3595,21 @@ test("product path deep link descarga, verifica, importa, refresca y activa el p
     assert.equal(calls[0].headers.Authorization, "Bearer secret-token");
     assert.equal(calls[1].headers.Authorization, undefined);
     assert.deepEqual(await fsp.readdir(tempBaseDir), []);
+    assert.equal((await importPackFromDeepLinkForGui("remote-pack", options)).status, "already-current");
+    assert.equal(calls.length, 2);
+    const receiptPath = getPackProvenanceReceiptPath(config, "remote-pack");
+    await fsp.unlink(receiptPath);
+    const verified = await importPackFromDeepLinkForGui("remote-pack", options);
+    assert.equal(verified.status, "verified");
+    assert.equal(verified.state.activePack.revisionStatus, "current");
+    assert.equal(calls.length, 4);
+    const incompatible = JSON.stringify({ ...JSON.parse(await fsp.readFile(receiptPath)), competitionManifestSha256: "b".repeat(64) });
+    await fsp.writeFile(receiptPath, incompatible);
+    assert.equal((await importPackFromDeepLinkForGui("remote-pack", options)).status, "revision-conflict");
+    assert.equal(await fsp.readFile(receiptPath, "utf8"), incompatible);
+    assert.equal(calls.length, 4);
+    assert.deepEqual(await fsp.readFile(path.join(previous, "pack.json")), previousBytes);
+    assert.equal(await fsp.readFile(historicalPath, "utf8"), historical);
   });
 });
 
@@ -3881,4 +3846,38 @@ test("openPackRanking abre fallback web de weekId", async () => {
 
   assert.equal(result.ok, true);
   assert.deepEqual(opened, ["https://high-score-league.example/weeks/week-1"]);
+});
+
+test("r1 sin integrity, automatic ni manifiesto exige otra biblioteca sin descriptor ni modificación", async () => {
+  await withTempDir(async (dir) => {
+    const config = { hslOrigin: "https://high-score-league.example", userDataDir: path.join(dir, "userData") };
+    const root = path.join(dir, "library");
+    const packDir = path.join(root, "Space Invaders");
+    const packId = "space-invaders-s1-w1-r1";
+    const publishedPackId = "space-invaders-s1-w1-r2";
+    await writeValidV2PackDir(packDir, { packId });
+    const before = await fsp.readFile(path.join(packDir, "pack.json"));
+    await setPackDirectory(config, root);
+    setCompetitionAuthorityProvider({
+      getWeekCapability: () => ({ currentConclusive: true, publishedPackId, weekId: "week-1" }),
+    });
+    let calls = 0;
+    try {
+      const options = { config, fetchImpl: async () => { calls += 1; throw new Error("unexpected request"); } };
+      const result = await importPackFromDeepLinkForGui(publishedPackId, options);
+      assert.equal(result.status, "clean-install-required");
+      assert.match(result.summary, /biblioteca nueva o vacía/);
+      assert.equal(result.state.library.packs[0].requiresCleanInstall, true);
+      assert.equal(result.state.library.packs[0].revisionStatus, "unknown");
+      assert.equal(result.state.readiness.canPlayCompetition, false);
+      assert.deepEqual(await fsp.readFile(path.join(packDir, "pack.json")), before);
+      assert.deepEqual(await fsp.readdir(root), ["Space Invaders"]);
+      await writeValidV2PackDir(packDir, { packId, packVersion: 1 });
+      assert.equal((await importPackFromDeepLinkForGui(packId, options)).status, "unsupported-pack-version");
+      assert.equal(calls, 0);
+    } finally {
+      setCompetitionAuthorityProvider(null);
+      resetLibrarySnapshotAuthorityForTests();
+    }
+  });
 });

@@ -1,6 +1,6 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { EventEmitter } = require("node:events");
+const practiceConfig = require("../test-support/practice-config.cjs");
 const { launchMame } = require("../src/mame-launcher");
 const {
   competitionAttemptFromState,
@@ -69,39 +69,21 @@ test("cambiar build/environment compatible durante preflight no cambia la compet
   assert.equal(launches, 1);
 });
 
-test("ACTIVE + member + sesión canónica estable alcanza el spawn real de MAME", async () => {
+test("ACTIVE y miembro permiten el preflight pero no un spawn sin preparación protegida", async (t) => {
   let spawns = 0;
-  const previousLog = console.log;
-  console.log = () => {};
-  try {
-    const result = await runCompetitionPlayPreflight({
-      ensureFreshCapability: async () => ({ ok: true }),
-      getAuthorityContext: () => authority(),
-      getState: async () => state(),
-      launch: async () => {
-        const code = await launchMame({
-          mame: {
-            executablePath: "C:/MAME/mame.exe",
-            pluginName: "hsl-score",
-            workingDir: "C:/MAME",
-          },
-        }, "invaders", "competition", () => {
-          spawns += 1;
-          const child = new EventEmitter();
-          queueMicrotask(() => {
-            child.emit("spawn");
-            child.emit("close", 0);
-          });
-          return child;
-        });
-        return { ok: code === 0 };
-      },
-    });
-    assert.equal(result.ok, true);
-    assert.equal(spawns, 1);
-  } finally {
-    console.log = previousLog;
-  }
+  let attempts = 0;
+  await runCompetitionPlayPreflight({
+    ensureFreshCapability: async () => ({ ok: true }),
+    getAuthorityContext: () => authority(),
+    getState: async () => state(),
+    launch: async () => {
+      attempts++;
+      await assert.rejects(launchMame(practiceConfig(t), "invaders", "competition", () => { spawns++; }), /competici[oó]n/i);
+      return { ok: false };
+    },
+  });
+  assert.equal(attempts, 1);
+  assert.equal(spawns, 0);
 });
 
 test("una revalidación equivalente de membership no bloquea un entitlement member ya confirmado", async () => {

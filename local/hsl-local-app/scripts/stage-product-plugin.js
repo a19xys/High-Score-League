@@ -1,6 +1,6 @@
 const fsp = require("node:fs/promises");
 const path = require("node:path");
-const { getRepoPluginDir, listPluginFilesToCopy } = require("../src/dev-sync-plugin");
+const { getRepoPluginDir, listPluginFilesToCopy } = require("../src/product-plugin");
 const {
   readPluginVersion,
   writePluginIntegrityManifest,

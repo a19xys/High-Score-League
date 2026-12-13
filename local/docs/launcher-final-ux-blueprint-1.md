@@ -1,5 +1,7 @@
 # LOCAL-LAUNCHER-FINAL-UX-BLUEPRINT-1
 
+> Documento histórico. Las referencias al formato de pack 1, MAME incluido, copia manual del plugin o captura antigua han quedado sustituidas por [el contrato vigente](pack-contract-v1-retirement-1.md).
+
 High Score League App es una biblioteca local de packs y launcher de competición, no una segunda web ni una herramienta de debug.
 
 La app es de instancia unica: un segundo arranque restaura y enfoca la ventana

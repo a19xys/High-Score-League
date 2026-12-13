@@ -34,42 +34,6 @@ function hasUrlProtocol(value) {
   return typeof value === "string" && /^[a-z][a-z0-9+.-]*:\/\//i.test(value);
 }
 
-function looksLikePersonalAbsolutePath(value) {
-  if (!isNonEmptyString(value) || !path.isAbsolute(value)) {
-    return false;
-  }
-
-  const normalized = value.replace(/\\/g, "/").toLowerCase();
-  return normalized.includes("/users/") || normalized.includes("/downloads/") || normalized.includes("/documents/");
-}
-
-function getConfigAppDir(config) {
-  if (isNonEmptyString(config.appDir)) {
-    return path.resolve(config.appDir);
-  }
-
-  if (isNonEmptyString(config.configPath)) {
-    return path.dirname(path.resolve(config.configPath));
-  }
-
-  return path.resolve(__dirname, "..");
-}
-
-function isPathOutsideDir(targetPath, baseDir) {
-  if (!isNonEmptyString(targetPath)) {
-    return false;
-  }
-
-  const relative = path.relative(path.resolve(baseDir), path.resolve(targetPath));
-  return relative !== "" && (relative.startsWith("..") || path.isAbsolute(relative));
-}
-
-function isPackV2(config) {
-  return config.pack?.packVersion === 2 ||
-    config.pack?.contract?.version === 2 ||
-    config.requiresSharedMameRuntime === true;
-}
-
 function classifyEventQueue(config) {
   if (config.eventsSource === "scoped-user-pack") {
     return {
@@ -79,15 +43,7 @@ function classifyEventQueue(config) {
     };
   }
 
-  if (config.eventQueueRole === "plugin-staging" || config.eventsSource === "opened-pack") {
-    return {
-      missingLevel: "ERROR",
-      name: "plugin staging temporal",
-      role: "plugin-staging",
-    };
-  }
-
-  if (isPackV2(config)) {
+  if (config.pack?.contract?.version === 2) {
     return {
       missingLevel: "INFO",
       name: "file queue global legacy/CLI",
@@ -97,7 +53,7 @@ function classifyEventQueue(config) {
 
   return {
     missingLevel: "ERROR",
-    name: config.eventsSource === "explicit" ? "file queue configurada/dev bridge" : "file queue global legacy/CLI",
+    name: config.eventsSource === "explicit" ? "file queue configurada" : "file queue global legacy/CLI",
     role: config.eventsSource === "explicit" ? "configured-file-queue" : "legacy-global",
   };
 }
@@ -224,11 +180,7 @@ async function readSessionSummary(sessionFileAbs) {
 }
 
 async function buildDiagnoseReport(config) {
-  const appDir = getConfigAppDir(config);
   const sharedMameRuntime = config.sharedMameRuntime || (config.userDataDir ? readSharedMameRuntime(config) : null);
-  const checkedEventDirs = [];
-  let mameExecutableExists = false;
-  let mameWorkingDirExists = false;
   const report = {
     sections: {
       config: [],
@@ -252,14 +204,12 @@ async function buildDiagnoseReport(config) {
     add(report, "config", "INFO", "No hay config.json local; se usan pack/defaults");
   }
 
-  if (config.packLoaded) {
+  if (config.packErrors?.length) {
+    add(report, "pack", "ERROR", "Pack rechazado", config.packErrors);
+  } else if (config.packLoaded) {
     add(report, "pack", "OK", "pack.json cargado", config.packPath);
   } else {
     add(report, "pack", "INFO", "No se encontró pack.json", config.packPath);
-  }
-
-  for (const error of config.packErrors || []) {
-    add(report, "pack", "WARN", error);
   }
 
   const userDataInfo = await getPathInfo(config.userDataDir);
@@ -340,11 +290,6 @@ async function buildDiagnoseReport(config) {
 
   for (const [field, label, dir] of eventDirs) {
     const info = await getPathInfo(dir);
-    checkedEventDirs.push({
-      dir,
-      existsDirectory: info.exists && info.isDirectory,
-    });
-
     if (info.exists && info.isDirectory) {
       add(report, "events", "OK", `${field} existe`, dir);
       add(report, "queues", "OK", `${eventQueue.name}: ${label} existe`, dir);
@@ -359,14 +304,6 @@ async function buildDiagnoseReport(config) {
 
   if (config.packLoaded || config.pack) {
     add(report, "pack", "INFO", `packVersion = ${config.pack?.packVersion || "desconocida"}`);
-
-    if (config.pack?.contractStatus) {
-      add(report, "pack", config.pack.deprecated ? "WARN" : "OK", `contractStatus = ${config.pack.contractStatus}`);
-    }
-
-    if (config.pack?.deprecated) {
-      add(report, "pack", "WARN", "packVersion 1 esta deprecated", config.pack.deprecationReason);
-    }
 
     if (config.pack?.contract?.version === 2) {
       const capture = config.pack.contract.capture || {};
@@ -469,131 +406,8 @@ async function buildDiagnoseReport(config) {
           ]
         : competitionReadiness.errors
     );
-  } else if (!config.mame || typeof config.mame !== "object") {
-    add(report, "mame", "INFO", "No hay MAME activo en config global ni pack cargado");
-    add(report, "launcher", "INFO", "No se comprueban argumentos de launcher sin pack activo o configuración MAME de desarrollo");
   } else {
-    const pluginName = isNonEmptyString(config.mame.pluginName)
-      ? config.mame.pluginName.trim()
-      : DEFAULT_PLUGIN_NAME;
-
-    if (
-      config.configExists &&
-      config.mameSource !== "opened-pack" &&
-      (looksLikePersonalAbsolutePath(config.mame.executablePath) || looksLikePersonalAbsolutePath(config.mame.workingDir))
-    ) {
-      add(report, "mame", "WARN", "config.json contiene rutas absolutas personales de MAME", [
-        "Esto es aceptable en modo desarrollo puente, pero no debe versionarse ni usarse como pack final.",
-        config.mame.executablePath,
-        config.mame.workingDir,
-      ]);
-      report.recommendations.push("Para packs descargables, mueve rutas de MAME a pack.json y deja datos persistentes en userData.");
-    }
-
-    if (isNonEmptyString(config.mame.executablePath)) {
-      const executableInfo = await getPathInfo(config.mame.executablePath);
-
-      if (executableInfo.exists && executableInfo.isFile) {
-        mameExecutableExists = true;
-        add(report, "mame", "OK", "mame.executablePath existe", config.mame.executablePath);
-      } else if (executableInfo.exists) {
-        add(report, "mame", "ERROR", "mame.executablePath existe, pero no es un archivo", config.mame.executablePath);
-      } else {
-        add(report, "mame", "ERROR", "mame.executablePath no existe", config.mame.executablePath);
-      }
-    } else {
-      add(report, "mame", "ERROR", "mame.executablePath falta o está vacío");
-    }
-
-    if (isNonEmptyString(config.mame.workingDir)) {
-      const workingDirInfo = await getPathInfo(config.mame.workingDir);
-
-      if (workingDirInfo.exists && workingDirInfo.isDirectory) {
-        mameWorkingDirExists = true;
-        add(report, "mame", "OK", "mame.workingDir existe", config.mame.workingDir);
-
-        const pluginDir = path.join(config.mame.workingDir, "plugins", pluginName);
-        const pluginDirInfo = await getPathInfo(pluginDir);
-
-        if (pluginDirInfo.exists && pluginDirInfo.isDirectory) {
-          add(report, "mame", "OK", `plugin encontrado: ${pluginName}`, pluginDir);
-        } else {
-          add(report, "mame", "WARN", `plugin no encontrado en plugins/${pluginName}`, pluginDir);
-        }
-
-        const pluginIni = await inspectPluginIni(config.mame.workingDir, pluginName);
-
-        if (pluginIni.active.length > 0) {
-          add(report, "mame", "WARN", `${pluginName} parece activado globalmente en plugin.ini`, pluginIni.active);
-          report.recommendations.push(
-            `Desactiva ${pluginName} globalmente y deja que play lo active explícitamente.`
-          );
-        } else if (pluginIni.found.length > 0) {
-          add(report, "mame", "OK", `No se detectó ${pluginName} activo globalmente`, pluginIni.found);
-        } else {
-          add(report, "mame", "INFO", "No se encontró plugin.ini en rutas conocidas", pluginIni.candidates);
-        }
-      } else if (workingDirInfo.exists) {
-        add(report, "mame", "ERROR", "mame.workingDir existe, pero no es una carpeta", config.mame.workingDir);
-      } else {
-        add(report, "mame", "ERROR", "mame.workingDir no existe", config.mame.workingDir);
-      }
-    } else {
-      add(report, "mame", "ERROR", "mame.workingDir falta o está vacío");
-    }
-
-    if (isNonEmptyString(config.mame.pluginName)) {
-      add(report, "mame", "OK", `pluginName = ${pluginName}`);
-    } else {
-      add(report, "mame", "WARN", `mame.pluginName falta; se usará ${DEFAULT_PLUGIN_NAME}`);
-    }
-
-    try {
-      const play = buildMameArgs(config, "invaders", "competition");
-      const practice = buildMameArgs(config, "invaders", "practice");
-      const playHasPlugin = play.args.includes("-plugin") && play.args.includes(pluginName);
-      const practiceHasPlugin = practice.args.includes("-plugin") || practice.args.includes(pluginName);
-
-      if (play.rom === "invaders" && playHasPlugin) {
-        add(report, "launcher", "OK", `play invaders incluirá -plugins -plugin ${pluginName}`, play.args);
-      } else {
-        add(report, "launcher", "ERROR", "play invaders no construye argumentos de competición esperados", play.args);
-      }
-
-      if (practice.rom === "invaders" && !practiceHasPlugin) {
-        add(report, "launcher", "OK", `practice invaders no incluirá -plugin ${pluginName}`, practice.args);
-      } else {
-        add(report, "launcher", "ERROR", "practice invaders incluye plugin explícito", practice.args);
-      }
-    } catch (error) {
-      add(report, "launcher", "ERROR", `No se pudieron construir argumentos de launcher: ${error.message}`);
-    }
-  }
-
-  const devBridgePaths = [
-    config.mame?.executablePath,
-    config.mame?.workingDir,
-    config.eventsPendingDirAbs,
-    config.eventsSentDirAbs,
-    config.eventsFailedDirAbs,
-  ];
-  const eventsExist = checkedEventDirs.length === 3 && checkedEventDirs.every((item) => item.existsDirectory);
-  const pathsOutsideApp = devBridgePaths.some((item) => isPathOutsideDir(item, appDir));
-  const devBridgeDetected = config.configExists === true
-    && !config.packLoaded
-    && eventsExist
-    && mameExecutableExists
-    && mameWorkingDirExists
-    && pathsOutsideApp;
-
-  if (devBridgeDetected) {
-    add(
-      report,
-      "runtime",
-      "INFO",
-      "Modo desarrollo puente detectado",
-      "La app se ejecuta desde el repo y usa un pack MAME externo configurado en config.json."
-    );
+    add(report, "mame", "INFO", "No hay un pack de formato 2 activo.");
   }
 
   const authState = await getAuthState(config, { deferRemote: true });
@@ -620,7 +434,7 @@ async function buildDiagnoseReport(config) {
     add(report, "queues", "INFO", "scoped queue no resuelta: no hay sesion activa");
   } else if (!session.validJson) {
     add(report, "queues", "INFO", "scoped queue no resuelta: la sesion local no es JSON valido");
-  } else if (session.hasSession && config.userDataDir) {
+  } else if (session.hasSession && config.userDataDir && config.pack?.contract?.version === 2) {
     const scope = resolveScopedQueue(config, session);
 
     if (scope) {
@@ -646,20 +460,18 @@ async function buildDiagnoseReport(config) {
     add(report, "queues", "INFO", "scoped queue no resuelta: el archivo local no contiene sesion activa");
   }
 
-  if (isPackV2(config)) {
+  if (config.pack?.contract?.version === 2) {
     add(
       report,
       "queues",
       "INFO",
       "plugin staging v2 se prepara por ejecucion",
-      "Diagnose no trata userData/events como staging del pack activo; la GUI crea userData/runtime/runs/<runId>/events/pending al lanzar competicion."
+      "La GUI prepara candidatos y compromisos en la carpeta aislada de la ejecución."
     );
-  } else if (eventQueue.role === "plugin-staging" || eventQueue.role === "configured-file-queue") {
-    add(report, "queues", "INFO", "plugin staging/bridge usa las rutas de eventos configuradas arriba");
   }
 
   if (report.errors.length > 0) {
-    report.recommendations.push("Corrige los errores antes de usar play, practice, submit o submit-all.");
+    report.recommendations.push("Corrige los errores antes de usar practice, submit o submit-all.");
   }
 
   if (report.warnings.some((entry) => entry.message.includes("webBaseUrl") || entry.message.includes("supabase"))) {

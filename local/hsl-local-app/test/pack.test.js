@@ -6,17 +6,9 @@ const path = require("node:path");
 const {
   loadPack,
   loadPackFromDir,
-  resolvePackMamePaths,
   validatePack,
 } = require("../src/pack");
 
-const FLAT_PACK_EXAMPLE_PATH = path.resolve(
-  __dirname,
-  "..",
-  "..",
-  "examples",
-  "pack.hsl-invaders-flat.example.json"
-);
 const V2_PACK_EXAMPLE_PATH = path.resolve(
   __dirname,
   "..",
@@ -36,18 +28,7 @@ async function withTempDir(fn) {
 }
 
 function validPack() {
-  return {
-    packVersion: 1,
-    gameId: "space-invaders",
-    rom: "invaders",
-    weekId: "week-1",
-    webBaseUrl: "https://highscoreleague.com",
-    mame: {
-      relativeExecutablePath: "mame/mame.exe",
-      workingDir: "mame",
-      pluginName: "hsl-score",
-    },
-  };
+  return require(V2_PACK_EXAMPLE_PATH);
 }
 
 test("validatePack accepts required pack fields", () => {
@@ -56,7 +37,7 @@ test("validatePack accepts required pack fields", () => {
 
 test("validatePack rejects missing required fields", () => {
   const errors = validatePack({
-    packVersion: 1,
+    packVersion: 2,
   });
 
   assert.ok(errors.includes("pack.json debe incluir gameId"));
@@ -74,8 +55,7 @@ test("loadPack loads and annotates pack root", async () => {
     assert.equal(result.errors.length, 0);
     assert.equal(result.pack.packRoot, dir);
     assert.equal(result.pack.rom, "invaders");
-    assert.equal(result.pack.contractStatus, "deprecated");
-    assert.equal(result.pack.deprecated, true);
+    assert.equal(result.pack.contract.version, 2);
   });
 });
 
@@ -90,8 +70,6 @@ test("loadPack loads a packVersion 2 lightweight pack", async () => {
     assert.equal(result.loaded, true);
     assert.deepEqual(result.errors, []);
     assert.equal(result.pack.packVersion, 2);
-    assert.equal(result.pack.contractStatus, "current");
-    assert.equal(result.pack.deprecated, false);
     assert.equal(result.pack.contract.mame.romDir, path.join(dir, "roms"));
     assert.equal(result.pack.contract.capture.adapterPath, path.join(dir, "scripts", "invaders.lua"));
   });
@@ -120,21 +98,22 @@ test("loadPackFromDir reports missing pack.json clearly", async () => {
   });
 });
 
-test("resolvePackMamePaths resolves paths relative to external pack dir", () => {
-  const mame = resolvePackMamePaths(validPack(), "C:/packs/HSL_SpaceInvaders_Semana12");
-
-  assert.equal(mame.executablePath, path.resolve("C:/packs/HSL_SpaceInvaders_Semana12", "mame/mame.exe"));
-  assert.equal(mame.workingDir, path.resolve("C:/packs/HSL_SpaceInvaders_Semana12", "mame"));
-  assert.equal(mame.pluginName, "hsl-score");
-});
-
-test("flat hsl-invaders development pack example is a valid pack manifest", async () => {
-  const raw = await fsp.readFile(FLAT_PACK_EXAMPLE_PATH, "utf8");
-  const pack = JSON.parse(raw);
-
-  assert.deepEqual(validatePack(pack), []);
-  assert.equal(pack.mame.relativeExecutablePath, "mame.exe");
-  assert.equal(pack.mame.workingDir, ".");
+test("rechazo explícito sin propagar campos ni metadatos de un pack 1", async () => {
+  await withTempDir(async (dir) => {
+    const file = path.join(dir, "pack.json");
+    await fsp.writeFile(path.join(dir, "metadata.json"), "{bad");
+    for (const relativeExecutablePath of ["mame/mame.exe", "mame.exe"]) {
+      const raw = JSON.stringify({ ...validPack(), packVersion: 1, mame: { relativeExecutablePath, workingDir: "." },
+        contract: { version: 2 }, revisionManaged: true });
+      await fsp.writeFile(file, raw);
+      const result = loadPackFromDir(dir);
+      assert.equal(result.code, "unsupported_pack_version");
+      assert.match(result.errors[0], /formato de pack 1/);
+      assert.equal(result.pack.contract, null);
+      for (const key of ["mame", "metadata", "weekId", "rom", "revisionManaged"]) assert.equal(result.pack[key], undefined);
+      assert.equal(await fsp.readFile(file, "utf8"), raw);
+    }
+  });
 });
 
 test("v2 hsl-invaders example is a valid lightweight pack manifest", async () => {
@@ -148,14 +127,23 @@ test("v2 hsl-invaders example is a valid lightweight pack manifest", async () =>
   assert.equal(pack.runtime.type, "mame");
   assert.equal(pack.mame.romPath, "roms");
 });
-
-test("flat hsl-invaders development pack resolves MAME paths from the pack root", async () => {
-  const raw = await fsp.readFile(FLAT_PACK_EXAMPLE_PATH, "utf8");
-  const pack = JSON.parse(raw);
-  const packRoot = "C:/Users/u/Downloads/hsl-invaders";
-  const mame = resolvePackMamePaths(pack, packRoot);
-
-  assert.equal(mame.executablePath, path.resolve(packRoot, "mame.exe"));
-  assert.equal(mame.workingDir, path.resolve(packRoot, "."));
-  assert.equal(mame.pluginName, "hsl-score");
+test("un pack 1 padre o configurado no aporta identidad, semana ni runtime a CLI", async () => {
+  const { loadConfig } = require("../src/config");
+  await withTempDir(async (dir) => {
+    const app = path.join(dir, "app");
+    const file = path.join(app, "config.json");
+    await fsp.mkdir(app);
+    const mame = { executablePath: "mame.exe", workingDir: "." };
+    const source = JSON.stringify({ ...validPack(), packVersion: 1, mame });
+    for (const packPath of [undefined, "selected.json"]) {
+      await fsp.writeFile(path.resolve(app, packPath || "../pack.json"), source);
+      await fsp.writeFile(file, JSON.stringify({ mame, packPath, userDataDir: dir }));
+      const config = loadConfig(file, app, { environment: {} });
+      assert.equal(config.packErrorCode, "unsupported_pack_version");
+      assert.equal(config.packLoaded, false);
+      assert.equal(config.pack, null);
+      assert.equal(config.defaultWeekId, undefined);
+      assert.equal(config.mame, undefined);
+    }
+  });
 });

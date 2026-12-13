@@ -13,51 +13,29 @@ const {
   printLaunchSummary,
 } = require("../src/mame-launcher");
 
-function mameConfig(overrides = {}) {
-  return {
-    mame: {
-      executablePath: "C:/MAME/mame.exe",
-      workingDir: "C:/MAME",
+const practiceConfig = require("../test-support/practice-config.cjs");
+
+test("neither config-only MAME nor unsupported packs can spawn", async () => {
+  for (const mode of ["practice", "competition"]) {
+    for (const pack of [undefined, { packVersion: 1, contract: { version: 2 } }, { packVersion: 2, errors: ["broken"] }]) {
+      const config = { ...packV2Config(), pack, mame: { executablePath: "mame.exe", workingDir: "." } };
+      await assert.rejects(launchMame(config, "invaders", mode, () => assert.fail("spawn")), /formato 2/);
+    }
+  }
+  assert.throws(() => buildMameArgs(packV2Config(), "unknown-rom", "competition"), /ROM no soportada/);
+});
+
+function preparedConfig() {
+  return packV2Config({
+    v2PluginRun: {
       pluginName: "hsl-score",
-      ...overrides,
+      runId: "run-1",
+      runRoot: "C:/HSL/userData/runtime/runs/run-1",
+      pluginSearchDir: "C:/HSL/userData/runtime/runs/run-1/plugins",
+      stagingCandidatesDir: "C:/HSL/userData/runtime/runs/run-1/events/candidates",
     },
-  };
+  });
 }
-
-test("play builds MAME args for invaders with the configured plugin", () => {
-  const launch = buildMameArgs(mameConfig(), "invaders", "competition");
-
-  assert.equal(launch.command, "C:/MAME/mame.exe");
-  assert.equal(launch.cwd, "C:/MAME");
-  assert.equal(launch.rom, "invaders");
-  assert.equal(launch.game.gameId, "space-invaders");
-  assert.deepEqual(launch.args, ["invaders", "-skip_gameinfo", "-plugins", "-plugin", "hsl-score"]);
-});
-
-test("practice builds MAME args without the score plugin", () => {
-  const launch = buildMameArgs(mameConfig(), "invaders", "practice");
-
-  assert.deepEqual(launch.args, ["invaders", "-skip_gameinfo"]);
-});
-
-test("unknown ROMs are rejected before launching MAME", () => {
-  assert.throws(
-    () => buildMameArgs(mameConfig(), "unknown-rom", "competition"),
-    /ROM no soportada: unknown-rom/
-  );
-});
-
-test("incomplete MAME config is rejected before launching MAME", () => {
-  assert.throws(() => buildMameArgs({}, "invaders", "competition"), /mame\.executablePath/);
-  assert.throws(
-    () => buildMameArgs(mameConfig({ executablePath: "" }), "invaders", "competition"),
-    /mame\.executablePath/
-  );
-  assert.throws(
-    () => buildMameArgs(mameConfig({ workingDir: "" }), "invaders", "competition"),
-    /mame\.workingDir/
-  );
-});
 
 function packV2Config(overrides = {}) {
   const base = {
@@ -414,26 +392,26 @@ test("packVersion 2 launch requires an existing romDir before spawn", async () =
   );
 });
 
-test("play defaults to the hsl-score plugin when pluginName is omitted", () => {
-  const launch = buildMameArgs(mameConfig({ pluginName: undefined }), "invaders", "competition");
-
-  assert.equal(launch.args.at(-1), DEFAULT_PLUGIN_NAME);
+test("competition defaults to the hsl-score plugin without pluginName", () => {
+  const config = preparedConfig();
+  delete config.pack.contract.capture.pluginName;
+  assert.equal(buildMameArgs(config, "invaders", "competition").pluginName, DEFAULT_PLUGIN_NAME);
 });
 
-test("launchMame uses spawn with inherited stdio and returns the exit code", async () => {
+test("launchMame uses spawn with inherited stdio and returns the exit code", async (t) => {
+  const config = practiceConfig(t);
   const originalLog = console.log;
   console.log = () => {};
 
   let exitCode;
 
   try {
-    exitCode = await launchMame(mameConfig(), "invaders", "competition", (command, args, options) => {
-      assert.equal(command, "C:/MAME/mame.exe");
-      assert.deepEqual(args, ["invaders", "-skip_gameinfo", "-plugins", "-plugin", "hsl-score"]);
-      assert.deepEqual(options, {
-        cwd: "C:/MAME",
-        stdio: "inherit",
-      });
+    exitCode = await launchMame(config, "invaders", "practice", (command, args, options) => {
+      assert.equal(command, config.sharedMameRuntime.mameExecutablePath);
+      assert.ok(args.includes("-noplugins"));
+      assert.equal(args.includes("-plugin"), false);
+      assert.equal(options.cwd, argumentValue(args, "-homepath"));
+      assert.deepEqual(options.stdio, "inherit");
 
       const child = new EventEmitter();
       process.nextTick(() => child.emit("close", 0));
@@ -446,20 +424,20 @@ test("launchMame uses spawn with inherited stdio and returns the exit code", asy
   assert.equal(exitCode, 0);
 });
 
-test("launchMameDetailed captures stdout and stderr tails", async () => {
+test("launchMameDetailed captures stdout and stderr tails", async (t) => {
+  const config = practiceConfig(t);
   const originalLog = console.log;
   console.log = () => {};
 
   let result;
 
   try {
-    result = await launchMameDetailed(mameConfig(), "invaders", "competition", (command, args, options) => {
-      assert.equal(command, "C:/MAME/mame.exe");
-      assert.deepEqual(args, ["invaders", "-skip_gameinfo", "-plugins", "-plugin", "hsl-score"]);
-      assert.deepEqual(options, {
-        cwd: "C:/MAME",
-        stdio: ["ignore", "pipe", "pipe"],
-      });
+    result = await launchMameDetailed(config, "invaders", "practice", (command, args, options) => {
+      assert.equal(command, config.sharedMameRuntime.mameExecutablePath);
+      assert.ok(args.includes("-noplugins"));
+      assert.equal(args.includes("-plugin"), false);
+      assert.equal(options.cwd, argumentValue(args, "-homepath"));
+      assert.deepEqual(options.stdio, ["ignore", "pipe", "pipe"]);
 
       const child = new EventEmitter();
       child.stdout = new EventEmitter();
@@ -486,8 +464,8 @@ test("printLaunchSummary explains competition and practice plugin behavior", () 
   console.log = (line = "") => lines.push(String(line));
 
   try {
-    printLaunchSummary(buildMameArgs(mameConfig(), "invaders", "competition"));
-    printLaunchSummary(buildMameArgs(mameConfig(), "invaders", "practice"));
+    printLaunchSummary(buildMameArgs(preparedConfig(), "invaders", "competition"));
+    printLaunchSummary(buildMameArgs(packV2Config(), "invaders", "practice"));
   } finally {
     console.log = originalLog;
   }
@@ -497,7 +475,7 @@ test("printLaunchSummary explains competition and practice plugin behavior", () 
   assert.match(output, /Plugin: hsl-score activado explicitamente/);
   assert.match(output, /Modo: practica/);
   assert.match(output, /Plugins: desactivados explicitamente para practica/);
-  assert.match(output, /Args: invaders -skip_gameinfo -plugins -plugin hsl-score/);
+  assert.match(output, /Args: invaders .*?-plugin hsl-score/);
   assert.doesNotMatch(output, /podria cargarlo igualmente/);
 });
 

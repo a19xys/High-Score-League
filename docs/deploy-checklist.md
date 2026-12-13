@@ -1,5 +1,7 @@
 # Deploy checklist
 
+> Las anotaciones sobre publicación de r1 y r2 son registros de su fecha. Verificar el estado vigente por separado. El launcher actual requiere [una instalación limpia de r2 en otra biblioteca](../local/docs/pack-contract-v1-retirement-1.md) si se parte de r1. Un smoke local no certifica el ZIP de producción ni autoriza cambios remotos.
+
 Checklist reutilizable para publicar una revisión de High Score League en
 Vercel con Supabase. No representa por sí solo el estado actual de producción.
 

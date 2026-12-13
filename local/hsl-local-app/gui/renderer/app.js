@@ -704,7 +704,7 @@ function renderOverlay(state) {
         </div>
         <div class="drawer-body" data-preserve-scroll="drawer-body">
           ${isActivity ? renderActivityDrawer(state) : `
-            <p class="advanced-shell__intro">Runtime MAME, directorio de packs, readiness, diagnóstico y herramientas legacy.</p>
+            <p class="advanced-shell__intro">Runtime MAME, directorio de packs y diagnóstico.</p>
             <div class="advanced-grid">
               ${renderDevTools(state)}
               ${renderLogPanel(state)}
@@ -1362,7 +1362,7 @@ async function cancelPresentedPackImportIntent() {
 async function acceptPresentedPackImportIntent() {
   const dialog = store.getState().activeDialog;
   if (dialog?.type !== "pack-deeplink"
-      || ["already-current", "revision-conflict", "target-not-current"].includes(dialog.status)
+      || ["already-current", "revision-conflict", "target-not-current", "clean-install-required", "revision-unknown", "unsupported-pack-version"].includes(dialog.status)
       || !dialog.libraryReady) return;
   store.setState({ activeDialog: null });
   const response = await runAction(
@@ -1823,9 +1823,6 @@ function resultToLog(title, response) {
     "restore-failed": ok
       ? "Puntuación restaurada a pendientes. Puedes reintentar cuando el problema esté corregido."
       : "No se pudo restaurar la puntuación.",
-    "sync-plugin": ok
-      ? "Plugin sincronizado con el pack de desarrollo."
-      : "No se pudo sincronizar el plugin de desarrollo.",
     "switch-account": response.summary || (ok
       ? "Cuenta cambiada. La cola visible corresponde a esta cuenta y pack."
       : "No se pudo cambiar de cuenta."),
@@ -2584,10 +2581,6 @@ function bindActions() {
           return window.hslLauncher.removeKnownAccount(userId);
         });
       }
-    }
-
-    if (action === "sync-plugin") {
-      runAction(action, "Sincronizando plugin", COPY.actions.syncPlugin, () => window.hslLauncher.syncPlugin());
     }
 
     if (action === "logout") {

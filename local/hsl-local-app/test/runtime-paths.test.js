@@ -55,7 +55,7 @@ test("resolveUserDataDir accepts override", () => {
   assert.equal(dir, path.resolve("/tmp/app", "custom-data"));
 });
 
-test("resolveRuntimePaths resolves MAME paths from pack metadata", () => {
+test("resolveRuntimePaths ignores embedded MAME paths", () => {
   const paths = resolveRuntimePaths(
     {},
     {
@@ -74,9 +74,7 @@ test("resolveRuntimePaths resolves MAME paths from pack metadata", () => {
     }
   );
 
-  assert.equal(paths.mame.executablePath, path.resolve("/tmp/pack", "mame/mame.exe"));
-  assert.equal(paths.mame.workingDir, path.resolve("/tmp/pack", "mame"));
-  assert.equal(paths.mame.pluginName, "hsl-score");
+  assert.equal(paths.mame, undefined);
   assert.equal(paths.eventsRejectedDirAbs, path.resolve("/home/player/.local/share/high-score-league/events/rejected"));
 });
 
@@ -101,7 +99,5 @@ test("resolveRuntimePaths does not treat packVersion 2 as embedded MAME", () => 
     }
   );
 
-  assert.equal(paths.mame.executablePath, null);
-  assert.equal(paths.mame.workingDir, null);
-  assert.equal(paths.mame.requiresSharedMameRuntime, true);
+  assert.equal(paths.mame, undefined);
 });

@@ -2,7 +2,7 @@ const crypto = require("node:crypto");
 const fs = require("node:fs");
 const fsp = require("node:fs/promises");
 const path = require("node:path");
-const { getRepoPluginDir, listPluginFilesToCopy } = require("./dev-sync-plugin");
+const { getRepoPluginDir, listPluginFilesToCopy } = require("./product-plugin");
 const { isUnsafePackRelativePath } = require("./pack-contract");
 const { sha256 } = require("./competition-manifest");
 const { createVerifiedCompetitionSnapshot } = require("./competition-snapshot");
@@ -36,10 +36,6 @@ const {
 } = require("./product-runtime-integrity");
 
 const DEFAULT_PLUGIN_NAME = "hsl-score";
-
-function isPackV2Config(config = {}) {
-  return config.pack?.packVersion === 2 || config.pack?.contract?.version === 2;
-}
 
 function isSafePluginName(value) {
   return typeof value === "string" && /^[A-Za-z0-9._-]+$/.test(value);
@@ -129,7 +125,7 @@ function getV2CaptureReadiness(config = {}, options = {}) {
   const adapterPath = resolveAdapterPath(config);
   const sourceDir = options.sourceDir || getRepoPluginDir(config.appDir);
 
-  if (!isPackV2Config(config)) {
+  if (config.pack?.packVersion !== 2 || config.pack.contract?.version !== 2 || config.pack.errors?.length) {
     errors.push("El cargador competitivo aislado solo aplica a packVersion 2.");
   }
 

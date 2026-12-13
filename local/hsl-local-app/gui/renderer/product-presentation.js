@@ -369,21 +369,25 @@ function hasStructuralWarning(readiness = {}) {
 export function derivePackPresentation({ game = null, readiness = {}, bridge = {} } = {}) {
   readiness = readiness || {};
   bridge = bridge || {};
+  if (bridge.errorCode === "unsupported_pack_version" || game?.errorCode === "unsupported_pack_version") {
+    return presentation("pack", "invalid", "blocked", "Formato de pack incompatible",
+      "Instala un pack de formato 2. Tus archivos se conservan.");
+  }
   if (!game) {
     return presentation("pack", "missing", "blocked", "Sin pack seleccionado", "Selecciona un pack de la biblioteca para continuar.");
   }
   if (game.duplicateGroup || game.duplicatePackId || bridge.duplicateGroup) {
-    return presentation("pack", "duplicate", "blocked", "Pack duplicado", "Hay varios packs con el mismo identificador. Conserva uno o corrige el identificador antes de jugar.");
+    return presentation("pack", "duplicate", "blocked", "Pack duplicado", "Hay varios packs con el mismo identificador. Revisa sus ubicaciones antes de jugar.");
   }
   if (readiness.canPractice === false) {
-    const missingMame = (readiness.checks || []).some((item) => item.level === "error" && ["runtime-shared", "mame-executable", "mame-working-dir"].includes(item.id));
+    const missingMame = (readiness.checks || []).some((item) => item.level === "error" && item.id === "runtime-shared");
     return presentation("pack", missingMame ? "mame-unavailable" : "invalid", "blocked", missingMame ? "MAME no disponible" : "Pack no válido", missingMame
       ? "Configura un runtime MAME válido para poder practicar y competir."
       : "Corrige la configuración del pack antes de jugar.");
   }
-  const legacy = bridge.contractStatus === "deprecated" || bridge.deprecated;
-  if (legacy) {
-    return presentation("pack", "legacy", "warning", "Pack legacy compatible", "Puedes usarlo, aunque conviene actualizarlo al contrato vigente.");
+  if (game.requiresCleanInstall) {
+    return presentation("pack", "practice-only", "warning", "Se necesita una instalación limpia",
+      "Esta copia no admite actualización automática. Para competir, instala la revisión publicada en una biblioteca nueva o vacía. Se conservará esta copia.");
   }
   if (hasStructuralWarning(readiness)) {
     return presentation("pack", "warning", "warning", "Pack listo con avisos", "Puedes jugar; hay detalles no bloqueantes que conviene revisar.");
@@ -549,7 +553,7 @@ export function deriveSupportingActions(state = {}) {
 export function deriveGameSummaryPresentation(state = {}) {
   const data = state.data || {};
   const pack = derivePackPresentation({ game: data.game, readiness: data.readiness, bridge: data.bridge });
-  if (["duplicate", "invalid", "mame-unavailable", "legacy", "warning"].includes(pack.status)) return pack;
+  if (["duplicate", "invalid", "mame-unavailable", "warning"].includes(pack.status)) return pack;
   const membership = deriveMembershipPresentation(data.membership, data.session, membershipContext(state));
   if (["not_member", "no_session", "missing_week", "invalid_week", "requires-login", "error", "unknown", "deferred", "checking"].includes(membership.status)) return membership;
   if (pack.status === "ready" && membership.status === "member") {

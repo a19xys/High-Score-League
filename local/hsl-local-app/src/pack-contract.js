@@ -1,9 +1,6 @@
 const path = require("node:path");
 const { validatePackMameArguments } = require("./mame-arguments");
 
-const V1_DEPRECATION_REASON = "packVersion 1 puede declarar MAME dentro del pack y sera sustituido por packVersion 2 con runtime compartido.";
-const V1_DEPRECATION_WARNING = "Este pack usa packVersion 1, un contrato legacy/deprecated. Seguira funcionando temporalmente, pero sera sustituido por packVersion 2 con MAME compartido.";
-
 const V2_REQUIRED_FIELDS = [
   "packVersion",
   "packId",
@@ -305,75 +302,6 @@ function normalizeMameProfiles(pack, packRoot, errors) {
   return profiles;
 }
 
-function baseNormalized(pack, overrides) {
-  return {
-    contractStatus: overrides.contractStatus,
-    deprecated: overrides.deprecated,
-    deprecationReason: overrides.deprecationReason || null,
-    gameId: pack?.gameId || null,
-    packId: pack?.packId || null,
-    packVersion: pack?.packVersion || null,
-    replacement: overrides.replacement || null,
-    rom: pack?.rom || null,
-    seasonId: pack?.seasonId || null,
-    seasonName: pack?.seasonName || null,
-    seasonSlug: pack?.seasonSlug || null,
-    webBaseUrl: pack?.webBaseUrl || null,
-    weekId: pack?.weekId || null,
-    weekNumber: pack?.weekNumber || null,
-  };
-}
-
-function normalizeV1Pack(pack, options = {}) {
-  const errors = [];
-  const warnings = [V1_DEPRECATION_WARNING];
-
-  addMissingFieldErrors(pack, ["packVersion", "gameId", "rom", "weekId", "webBaseUrl", "mame"], errors);
-
-  if (pack.mame && !isObject(pack.mame)) {
-    errors.push("pack.json mame debe ser un objeto");
-  } else if (pack.mame) {
-    if (!pack.mame.relativeExecutablePath && !pack.mame.executablePath) {
-      errors.push("pack.json mame debe incluir relativeExecutablePath");
-    }
-
-    if (!pack.mame.workingDir) {
-      errors.push("pack.json mame debe incluir workingDir");
-    }
-  }
-
-  const packRoot = options.packRoot || null;
-  const normalized = {
-    ...baseNormalized(pack, {
-      contractStatus: "deprecated",
-      deprecated: true,
-      deprecationReason: V1_DEPRECATION_REASON,
-      replacement: "packVersion 2",
-    }),
-    contract: {
-      version: 1,
-      runtimeType: "mame",
-      legacyEmbeddedMame: true,
-      mame: {
-        executablePath: packRoot ? resolvePackResourcePath(pack?.mame?.relativeExecutablePath || pack?.mame?.executablePath, packRoot) : null,
-        relativeExecutablePath: pack?.mame?.relativeExecutablePath || null,
-        workingDir: packRoot ? resolvePackResourcePath(pack?.mame?.workingDir, packRoot) : null,
-        workingDirPath: pack?.mame?.workingDir || null,
-      },
-      capture: {
-        mode: "plugin",
-        pluginName: pack?.mame?.pluginName || pack?.plugin?.name || "hsl-score",
-      },
-    },
-  };
-
-  return {
-    errors,
-    normalized,
-    warnings,
-  };
-}
-
 function normalizeV2Pack(pack, options = {}) {
   const errors = [];
   const warnings = [];
@@ -394,7 +322,7 @@ function normalizeV2Pack(pack, options = {}) {
     errors.push("pack.json debe incluir capture");
   }
 
-  if (pack.mame?.relativeExecutablePath || pack.mame?.executablePath || pack.mame?.workingDir) {
+  if (isObject(pack.mame) && ["relativeExecutablePath", "executablePath", "workingDir"].some((key) => Object.hasOwn(pack.mame, key))) {
     errors.push("packVersion 2 no acepta mame.relativeExecutablePath, mame.executablePath ni mame.workingDir; usa runtime compartido y rutas de recursos relativas.");
   }
 
@@ -416,10 +344,16 @@ function normalizeV2Pack(pack, options = {}) {
   const packRoot = options.packRoot || null;
   const profiles = normalizeMameProfiles(pack, packRoot, errors);
   const normalized = {
-    ...baseNormalized(pack, {
-      contractStatus: "current",
-      deprecated: false,
-    }),
+    packVersion: 2,
+    packId: pack.packId,
+    gameId: pack.gameId,
+    rom: pack.rom,
+    weekId: pack.weekId,
+    seasonId: pack.seasonId || null,
+    seasonName: pack.seasonName || null,
+    seasonSlug: pack.seasonSlug || null,
+    weekNumber: pack.weekNumber || null,
+    webBaseUrl: pack.webBaseUrl,
     contract: {
       version: 2,
       runtimeType: pack.runtime?.type || null,
@@ -466,36 +400,18 @@ function normalizePackContract(pack, options = {}) {
     };
   }
 
-  if (pack.packVersion === 1) {
-    return normalizeV1Pack(pack, options);
-  }
+  if (pack.packVersion === 2) return normalizeV2Pack(pack, options);
 
-  if (pack.packVersion === 2) {
-    return normalizeV2Pack(pack, options);
-  }
-
-  const errors = [];
-
-  if (isBlank(pack.packVersion)) {
-    errors.push("pack.json debe incluir packVersion");
-  } else {
-    errors.push("pack.json packVersion debe ser 1 o 2");
-  }
-
-  return {
-    errors,
-    normalized: baseNormalized(pack, {
-      contractStatus: "unsupported",
-      deprecated: false,
-    }),
-    warnings: [],
-  };
+  const missing = isBlank(pack.packVersion);
+  const message = missing ? "pack.json debe incluir packVersion"
+    : pack.packVersion === 1
+      ? "El formato de pack 1 ya no es compatible. Instala un pack de formato 2. Tus archivos se conservan."
+      : "Versión de pack no admitida. Se requiere packVersion 2.";
+  return { code: missing ? "invalid_pack" : "unsupported_pack_version", errors: [message], normalized: null, warnings: [] };
 }
 
 module.exports = {
   MAX_COMPETITION_DIPS,
-  V1_DEPRECATION_REASON,
-  V1_DEPRECATION_WARNING,
   V2_RECOMMENDED_FIELDS,
   V2_REQUIRED_FIELDS,
   isUnsafePackRelativePath,

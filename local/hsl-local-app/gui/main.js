@@ -45,7 +45,7 @@ const {
 } = require("../src/preference-scope");
 const packageMetadata = require("../package.json");
 const { loadConfig } = require("../src/config");
-const { getRepoPluginDir } = require("../src/dev-sync-plugin");
+const { getRepoPluginDir } = require("../src/product-plugin");
 const { configureProductRuntime } = require("../src/product-runtime");
 const { createExitCoordinator } = require("../src/exit-coordinator");
 const { createWindowsUpdateService } = require("../src/windows-update-service");
@@ -1516,7 +1516,6 @@ function registerIpc() {
     };
   });
   registerLauncherStateHandler("launcher:restore-failed", (_event, filename) => withRemoteContext(service.restoreFailedSubmission(filename)));
-  registerLauncherStateHandler("launcher:sync-plugin", () => service.syncPlugin());
   registerLauncherStateHandler("launcher:logout", () => withMembershipContextMutation("logout", () => {
     service.cancelPendingAutoSubmit("logout");
     pendingAutoSubmitCoordinator?.cancelCurrentRun("logout");

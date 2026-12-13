@@ -4,6 +4,8 @@ const fsp = require("node:fs/promises");
 const os = require("node:os");
 const path = require("node:path");
 const {
+  getPackProvenanceReceiptPath,
+  remoteVerifiedProvenance,
   readPackProvenanceReceipt,
   validatePackProvenanceReceipt,
   writePackProvenanceReceipt,
@@ -63,16 +65,26 @@ test("receipt rejects malformed, wrong-pack and schema-extended values", () => {
   }
 });
 
-test("remote provenance accepts an artifact-verified legacy revision without a competition manifest", async () => {
+test("los recibos históricos nulos se leen sin reemitirlos ni convertirlos en acreditación", async () => {
   await withTempDir(async (userDataDir) => {
     const config = { userDataDir };
-    await writePackProvenanceReceipt(config, {
+    const historical = { version: 1,
       artifactSha256: ARTIFACT_SHA,
       artifactSizeBytes: 1234,
       competitionManifestSha256: null,
       importedAt: "2026-08-25T10:00:00.000Z",
       packId: LEGACY_PACK_ID,
-    });
+    };
+    const file = getPackProvenanceReceiptPath(config, LEGACY_PACK_ID);
+    await fsp.mkdir(path.dirname(file), { recursive: true });
+    const original = JSON.stringify(historical);
+    await fsp.writeFile(file, original);
+    for (const digest of [null, undefined, [MANIFEST_SHA], "invalid"]) {
+      const bad = { ...historical, competitionManifestSha256: digest };
+      await assert.rejects(writePackProvenanceReceipt(config, bad), /manifiesto/);
+      assert.throws(() => remoteVerifiedProvenance(bad), /manifiesto/);
+    }
+    assert.equal(await fsp.readFile(file, "utf8"), original);
     assert.equal(readPackProvenanceReceipt(config, LEGACY_PACK_ID, {
       competitionManifestSha256: null,
     }).ok, true);
@@ -98,7 +110,7 @@ test("verified remote install persists receipt; already-installed never grants i
     options,
     descriptor,
     { bytes: 1234 },
-    { ok: true, imported: true, alreadyInstalled: false, packDir: "installed-pack" },
+    { ok: true, imported: true, alreadyInstalled: false, packDir: "installed-pack", competitionManifestSha256: MANIFEST_SHA },
   );
   assert.equal(installed.receipt.artifactSha256, ARTIFACT_SHA);
   assert.equal(writes.length, 1);
@@ -112,24 +124,17 @@ test("verified remote install persists receipt; already-installed never grants i
   assert.equal(existing, null);
   assert.equal(writes.length, 1);
 
-  const legacyWrites = [];
-  const legacy = await persistRemoteImportProvenance(
-    {
-      ...options,
-      verifyCompetitionManifestImpl: async () => {
-        throw Object.assign(new Error("missing manifest"), { code: "missing_manifest" });
-      },
-      writePackProvenanceReceiptImpl: async (_config, value) => {
-        legacyWrites.push(value);
-        return { receipt: value, receiptPath: "legacy-receipt.json" };
-      },
-    },
-    descriptor,
-    { bytes: 1234 },
-    { ok: true, imported: true, alreadyInstalled: false, packDir: "installed-pack" },
-  );
-  assert.equal(legacy.receipt.competitionManifestSha256, null);
-  assert.equal(legacyWrites.length, 1);
+  const installedPack = { ok: true, imported: true, packDir: "installed-pack", competitionManifestSha256: MANIFEST_SHA };
+  await assert.rejects(persistRemoteImportProvenance({
+    ...options,
+    verifyCompetitionManifestImpl: async () => { throw Object.assign(new Error("missing manifest"), { code: "missing_manifest" }); },
+  }, descriptor, { bytes: 1234 }, installedPack), { code: "missing_manifest" });
+  await assert.rejects(persistRemoteImportProvenance(options, descriptor, { bytes: 1234 }, {
+    ...installedPack, competitionManifestSha256: "c".repeat(64),
+  }), { code: "verification_pending" });
+  await assert.rejects(persistRemoteImportProvenance(options, descriptor, { bytes: 1233 }, installedPack),
+    { code: "download_integrity_failed" });
+  assert.equal(writes.length, 1);
 });
 
 test("manual importer modules do not own or create productive provenance", async () => {

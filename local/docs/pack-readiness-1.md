@@ -42,11 +42,9 @@ La evaluacion revisa, sin efectos secundarios:
 - Carpeta raiz del pack y archivo `pack.json`.
 - Identidad basica del pack, ROM y `weekId`.
 - Metadata opcional y assets como avisos no bloqueantes.
-- Ejecutable de MAME y working directory.
-- Nombre y carpeta del plugin.
-- ROM inferida en `roms/<rom>.zip` como aviso si no se puede confirmar.
-- Carpetas staging `pending`, `sent` y `failed` solo cuando aplican al flujo
-  v1/dev bridge o plugin staging real.
+- Runtime compartido disponible y ROM presente.
+- Perfil de captura, adaptador y plugin controlado.
+- Revisión publicada, manifiesto verificado y recibo de procedencia.
 - Sesion local.
 - Cola scoped de cuenta y pack.
 - Membership de temporada.
@@ -57,47 +55,13 @@ La evaluacion revisa, sin efectos secundarios:
 Los detalles muestran rutas y motivos tecnicos, pero no tokens, passwords,
 cabeceras `Authorization`, access tokens ni refresh tokens.
 
-## Modelo futuro con MAME compartido
+## MAME compartido y revisión
 
-`LOCAL-SHARED-MAME-RUNTIME-BLUEPRINT-1` define el destino final: la app local
-instala y gestiona MAME una sola vez, y los packs no incluyen `mame.exe`.
-
-Desde `LOCAL-PACK-CONTRACT-2`, readiness entiende `packVersion: 2` como contrato
-actual de pack ligero. Un pack v2 puede estar cargado y visible en la
-biblioteca. Desde `LOCAL-SHARED-MAME-RUNTIME-1`, practica v2 puede quedar lista
-si el runtime MAME compartido esta configurado, `mame.exe` existe y `romPath`
-apunta a un directorio del pack. Desde `LOCAL-MAME-PACK-PLUGIN-LOADING-2`,
-competicion v2 puede quedar lista si `capture.adapter`, sesion, scope,
-membership y preparacion segura tambien estan disponibles.
-
-`packVersion: 1` sigue funcionando para el dev bridge y packs antiguos, pero se
-muestra como legacy/deprecated en detalles tecnicos.
-
-Desde `LOCAL-SCOPED-EVENT-STAGING-READINESS-14`, readiness no trata el fallback
-`userData/events` como staging principal de packs v2. Ese fallback queda
-clasificado como file queue global legacy/CLI. La fuente de verdad de la GUI es
-la cola scoped de la cuenta y pack activos.
-
-Cuando se implemente `LOCAL-SHARED-MAME-RUNTIME-1`, readiness debera separar:
-
-- runtime global: MAME instalado, `mame.exe` existe y version compatible;
-- directorio unico de packs: configurado, accesible y escaneable;
-- pack activo: instalado, `pack.json` valido, `metadata.json`/assets opcionales
-  y `manifest.json` valido si existe;
-- recursos MAME del pack: `roms`, `artwork`, `samples` y `cfg` esperados;
-- captura: plugin global o adaptador/config del pack disponible;
-- experiencia: manual local si existe boton `Ver manual`;
-- competicion/sync: `weekId`, `seasonId`, `webBaseUrl`, cuenta + pack scoped,
-  membership y auto-sync.
-
-Clasificacion futura:
-
-- bloquea practica: falta runtime MAME, ROM o recursos minimos para ejecutar;
-- bloquea competicion: falta cuenta, scope, week, membership segura o captura;
-- bloquea captura: falta plugin/adaptador o configuracion de salida;
-- bloquea sync: falta sesion, membership `member`, `webBaseUrl` o cola scoped;
-- warning no bloqueante: metadata/assets/manual incompletos o manifest ausente
-  en modo desarrollo.
+Solo se puede practicar con un pack v2 válido y sus recursos. Los datos
+incompatibles se muestran como incidencia sin generar un ámbito de actividad.
+La cola global de CLI se mantiene separada de los candidatos por ejecución.
+El launcher informa de instalación limpia para una revisión sin garantías de
+sustitución, incluso cuando Practice está disponible.
 
 ## Reglas de disponibilidad
 
@@ -106,11 +70,10 @@ Clasificacion futura:
 `canCapture` requiere plugin configurado y sin error de carpeta cuando la ruta
 puede comprobarse.
 
-`canPlayCompetition` requiere practica disponible, captura disponible, sesion,
-cola scoped, `weekId` y membership compatible. `member` permite competir.
-`unknown` y `error` permiten competir con aviso para no bloquear por un fallo
-temporal de red o servidor. `not_member`, `no_session`, `invalid_week` y
-estados equivalentes bloquean competicion.
+Una nueva partida Protected requiere además de la preparación local una
+revisión íntegra, procedencia autorizada, publicación confirmada y las
+comprobaciones vigentes de sesión, semana y afiliación. Un recibo histórico
+sin hash no acredita procedencia. Véase [el contrato actual](pack-contract-2.md).
 
 `canSubmit` requiere sesion, cola scoped, `weekId`, `webBaseUrl` y
 `membership.canSubmit === true`.
@@ -123,8 +86,9 @@ sus entradas.
 Si el usuario no pertenece a la temporada del pack, el resumen bloquea
 competicion y subida, pero mantiene practica si MAME/ROM estan disponibles.
 
-Si la membership falla por red o servidor, la competicion puede quedar
-disponible con aviso y la subida queda bloqueada hasta poder verificar.
+Si no se confirma la afiliación, la aplicación mantiene el bloqueo que
+determine la autoridad de acceso. Una partida ya iniciada conserva su propia
+identidad y puede dejar una puntuación pendiente.
 
 ## Relacion con auto-sync
 
@@ -187,13 +151,6 @@ bloquea competicion y subida hasta activar o iniciar sesion con una cuenta.
 - No implementa multi-sesion compleja ni vinculacion web.
 - No implementa grid final de biblioteca.
 - No implementa installer ni empaquetado.
-
-## Checks v2 historicos
-
-Readiness separa `capture.mode`, `capture.pluginName`, existencia de
-`capture.adapter` y disponibilidad del cargador competitivo. Aunque los tres
-primeros sean válidos, competición permanece bloqueada mientras el cargador v2
-no exista. Práctica v2 puede seguir disponible.
 
 ## Checks v2 actuales
 

@@ -77,7 +77,7 @@ test("una semana cerrada bloquea antes de iniciar MAME competitivo", async () =>
   assert.match(competition, /options\.confirmedCompetition\?\.weekCapability \|\| context\.weekCapability/);
   assert.match(competition, /membership\?\.effectiveStatus \|\| membership\?\.status/);
   assert.ok(competition.indexOf("readinessBlockedResponse") < competition.indexOf("launchMameDetailed"));
-  assert.ok(competition.indexOf("readinessBlockedResponse") < competition.indexOf("launchMame("));
+  assert.doesNotMatch(competition, /\blaunchMame\(/);
 });
 
 test("JUGAR refresca health antes del preflight y las fases visibles nacen del lifecycle real", async () => {

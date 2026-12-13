@@ -74,20 +74,22 @@ function integrityV1(dips = [
   return { version: 1, mameVersion: "0.287", dips };
 }
 
-test("v1 se valida y queda normalizado como deprecated", () => {
-  const result = normalizePackContract(validV1Pack(), {
-    packRoot: "C:/packs/space-invaders",
-  });
-
-  assert.deepEqual(result.errors, []);
-  assert.equal(result.normalized.packVersion, 1);
-  assert.equal(result.normalized.contractStatus, "deprecated");
-  assert.equal(result.normalized.deprecated, true);
-  assert.equal(result.normalized.replacement, "packVersion 2");
-  assert.match(result.warnings.join("\n"), /deprecated/i);
+test("solo packVersion 2 numérico selecciona el contrato", () => {
+  for (const packVersion of [1, "1", "2", 0, 3, undefined, null]) {
+    const result = normalizePackContract({ ...validV1Pack(), packVersion });
+    assert.equal(result.normalized, null);
+    assert.ok(result.errors.length);
+  }
+  for (const key of ["relativeExecutablePath", "executablePath", "workingDir"]) {
+    for (const value of ["", null]) {
+      const pack = validV2Pack();
+      pack.mame[key] = value;
+      assert.match(normalizePackContract(pack).errors.join(), /no acepta/);
+    }
+  }
 });
 
-test("v2 valido queda current y normaliza rutas internas", async () => {
+test("v2 válido normaliza las rutas internas", async () => {
   await withTempDir(async (dir) => {
     const result = normalizePackContract(validV2Pack(), {
       packRoot: dir,
@@ -95,8 +97,6 @@ test("v2 valido queda current y normaliza rutas internas", async () => {
 
     assert.deepEqual(result.errors, []);
     assert.equal(result.normalized.packVersion, 2);
-    assert.equal(result.normalized.contractStatus, "current");
-    assert.equal(result.normalized.deprecated, false);
     assert.equal(result.normalized.contract.runtimeType, "mame");
     assert.equal(result.normalized.contract.mame.romPath, "roms");
     assert.equal(result.normalized.contract.mame.romDir, path.join(dir, "roms"));

@@ -1,4 +1,10 @@
 const STATUS_PRESENTATIONS = Object.freeze({
+  clean: Object.freeze({
+    className: "week-status--warning",
+    signalTone: "warning",
+    label: "INSTALACIÓN LIMPIA",
+    title: "Para competir, instala la revisión publicada en una biblioteca nueva o vacía. Esta copia se conservará.",
+  }),
   update: Object.freeze({
     className: "week-status--warning",
     signalTone: "warning",
@@ -53,6 +59,7 @@ export const LIBRARY_PACK_STATUS_TONES = Object.freeze(
 
 export function deriveLibraryPackStatus(pack = {}) {
   if (pack.status === "error") return STATUS_PRESENTATIONS.error;
+  if (pack.requiresCleanInstall) return STATUS_PRESENTATIONS.clean;
   if (pack.revisionStatus === "outdated") return STATUS_PRESENTATIONS.update;
   const state = pack.weekCapability?.publicState || (pack.weekId ? "unknown" : "unlinked");
   return STATUS_PRESENTATIONS[state] || STATUS_PRESENTATIONS.unknown;

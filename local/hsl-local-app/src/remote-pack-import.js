@@ -6,9 +6,10 @@ const { executeCanonicalAuthenticatedRequest } = require("./authenticated-reques
 const { executeRemoteRequest, combineAbortSignals } = require("./remote-request");
 const { isRemotePackId } = require("./pack-deeplink");
 const { verifyCompetitionManifest } = require("./competition-manifest");
-const { writePackProvenanceReceipt } = require("./pack-provenance");
+const { readPackProvenanceReceipt, writePackProvenanceReceipt } = require("./pack-provenance");
 const { loadPackFromDir } = require("./pack");
 const {
+  PackImportError,
   findInstalledPackByIdForConfig,
   inspectPackZipForProvenance,
 } = require("./pack-importer");
@@ -288,6 +289,7 @@ function classifyImporterResult(result) {
   if (result?.ok === true) {
     return result.alreadyInstalled ? "already-installed" : "imported";
   }
+  if (result?.code === "unsupported_pack_version") return "unsupported-pack-version";
   if (result?.code === "duplicate_pack_id") return "already-installed";
   if (result?.code === "destination_collision") return "installation-conflict";
   if (result?.code === "unexpected_pack_id") return "unexpected-pack-id";
@@ -299,6 +301,10 @@ function classifyImporterResult(result) {
 
 function classifyDownloadFailure(error) {
   const mappings = {
+    unsupported_pack_version: "unsupported-pack-version",
+    invalid_official_manifest: "invalid-pack",
+    verification_pending: "verification-pending",
+    revision_conflict: "revision-conflict",
     cancelled: "cancelled",
     duplicate_pack_id: "already-installed",
     destination_collision: "installation-conflict",
@@ -310,7 +316,24 @@ function classifyDownloadFailure(error) {
     unexpected_pack_id: "unexpected-pack-id",
   };
   if (mappings[error?.code]) return mappings[error.code];
+  if (error instanceof PackImportError) return classifyImporterResult(error);
   return "remote-error";
+}
+
+async function saveVerifiedReceipt(options, descriptor, download, competitionManifestSha256) {
+  const identity = {
+    artifactSha256: descriptor.artifact.sha256,
+    artifactSizeBytes: download.bytes,
+    competitionManifestSha256,
+    packId: descriptor.packId,
+  };
+  if (download.bytes !== descriptor.artifact.sizeBytes) throw failure("download_integrity_failed", "Tamaño del artefacto incorrecto.");
+  const existing = readPackProvenanceReceipt(options.config, descriptor.packId, identity);
+  if (existing.ok) return existing;
+  if (existing.exists) throw failure("revision_conflict", "El recibo existente no corresponde a esta instalación.");
+  return (options.writePackProvenanceReceiptImpl || writePackProvenanceReceipt)(options.config, {
+    ...identity, importedAt: options.importedAt,
+  });
 }
 
 async function persistRemoteImportProvenance(options, descriptor, download, importResult) {
@@ -321,27 +344,12 @@ async function persistRemoteImportProvenance(options, descriptor, download, impo
   if (!loaded.loaded || loaded.errors?.length > 0 || loaded.pack?.packId !== descriptor.packId) {
     throw failure("remote_error", "Installed pack identity could not be verified for provenance.");
   }
-  let competitionManifestSha256 = null;
-  try {
-    const manifest = await (options.verifyCompetitionManifestImpl || verifyCompetitionManifest)(loaded.pack);
-    competitionManifestSha256 = manifest.manifestSha256;
-  } catch (error) {
-    if (error?.code === "missing_manifest") {
-      competitionManifestSha256 = null;
-    } else {
-      throw failure("remote_error", "Installed competition manifest could not be verified for provenance.");
-    }
+  const manifest = await (options.verifyCompetitionManifestImpl || verifyCompetitionManifest)(loaded.pack);
+  if (!/^[0-9a-f]{64}$/.test(manifest.manifestSha256 || "")
+      || manifest.manifestSha256 !== importResult.competitionManifestSha256) {
+    throw failure("verification_pending", "La instalación no coincide con el manifiesto verificado antes de instalar.");
   }
-  if (competitionManifestSha256 !== null && !/^[0-9a-f]{64}$/.test(competitionManifestSha256)) {
-    throw failure("remote_error", "Installed competition manifest could not be verified for provenance.");
-  }
-  return (options.writePackProvenanceReceiptImpl || writePackProvenanceReceipt)(options.config, {
-    artifactSha256: descriptor.artifact.sha256,
-    artifactSizeBytes: download.bytes,
-    competitionManifestSha256,
-    importedAt: options.importedAt,
-    packId: descriptor.packId,
-  });
+  return saveVerifiedReceipt(options, descriptor, download, manifest.manifestSha256);
 }
 
 async function recoverAlreadyInstalledProvenance(options, descriptor, download) {
@@ -371,13 +379,7 @@ async function recoverAlreadyInstalledProvenance(options, descriptor, download) 
   if (!installedManifest || installedManifest.manifestSha256 !== official.competitionManifestSha256) {
     throw failure("remote_error", "Installed pack does not match the verified official artifact.");
   }
-  return (options.writePackProvenanceReceiptImpl || writePackProvenanceReceipt)(options.config, {
-    artifactSha256: descriptor.artifact.sha256,
-    artifactSizeBytes: download.bytes,
-    competitionManifestSha256: installedManifest.manifestSha256,
-    importedAt: options.importedAt,
-    packId: descriptor.packId,
-  });
+  return saveVerifiedReceipt(options, descriptor, download, installedManifest.manifestSha256);
 }
 
 async function executeRemotePackImport(options = {}) {
@@ -401,17 +403,24 @@ async function executeRemotePackImport(options = {}) {
     try {
       importResult = await options.importZip(download.filePath, {
         expectedPackId: options.packId,
+        requireOfficialManifest: true,
       });
     } catch (error) {
       if (!new Set(["duplicate_pack_id", "destination_collision"]).has(error?.code)) throw error;
       importResult = { code: error.code, ok: false, collisionCode: error.code };
     }
     const status = classifyImporterResult(importResult);
-    const provenance = status === "imported"
-      ? await persistRemoteImportProvenance(options, descriptorResult.descriptor, download, importResult)
-      : status === "already-installed"
-        ? await recoverAlreadyInstalledProvenance(options, descriptorResult.descriptor, download)
-        : null;
+    let provenance = null;
+    if (status === "imported") {
+      try {
+        provenance = await persistRemoteImportProvenance(options, descriptorResult.descriptor, download, importResult);
+        if (!provenance?.receipt) throw failure("verification_pending", "Falta el recibo de instalación.");
+      } catch (error) {
+        return { status: "verification-pending", diagnosticCode: error.code || "receipt_unavailable", importResult };
+      }
+    } else if (status === "already-installed") {
+      provenance = await recoverAlreadyInstalledProvenance(options, descriptorResult.descriptor, download);
+    }
     return {
       importResult,
       provenance,

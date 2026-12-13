@@ -43,7 +43,6 @@ function searchText(pack) {
 
 function matchesStatus(pack, filter) {
   if (filter === "all") return true;
-  if (filter === "legacy") return pack.deprecated === true;
   if (filter === "attention") return pack.status === "error";
   if (filter === "installed") return pack.status !== "missing";
   return pack.status === filter;
@@ -60,8 +59,7 @@ function filterPacks(packs, state) {
   return packs.filter((pack) => {
     const matchesQuery = !query || searchText(pack).includes(query);
     const matchesSeason = state.librarySeason === "all" ||
-      (state.librarySeason === "legacy" && pack.deprecated) ||
-      (state.librarySeason === "unseasoned" && !pack.seasonId && !pack.deprecated) ||
+      (state.librarySeason === "unseasoned" && !pack.seasonId) ||
       pack.seasonId === state.librarySeason;
     const matchesFavorite = !favoritesOnly || Boolean(pack.favorite);
 
@@ -192,7 +190,6 @@ export function renderLibraryFilters(state, packs) {
             <option value="all" ${state.librarySeason === "all" ? "selected" : ""}>Todas</option>
             ${[...seasons.entries()].map(([id, name]) => `<option value="${escapeHtml(id)}" ${state.librarySeason === id ? "selected" : ""}>${escapeHtml(name)}</option>`).join("")}
             <option value="unseasoned" ${state.librarySeason === "unseasoned" ? "selected" : ""}>Sin temporada</option>
-            <option value="legacy" ${state.librarySeason === "legacy" ? "selected" : ""}>Legacy</option>
           </select>
         </div>
       </div>

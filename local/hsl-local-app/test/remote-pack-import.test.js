@@ -379,7 +379,7 @@ test("downloader respeta abort y timeout y limpia temporales", async () => {
   });
 });
 
-test("product path descriptor→stream→import limpia el ZIP incluso con éxito", async () => {
+test("descriptor→stream→import limpia el ZIP sin declarar éxito cuando falta acreditar la instalación", async () => {
   await withTempDir(async (tempBaseDir) => {
     const bytes = Buffer.from("fake zip streamed into importer");
     const phases = [];
@@ -396,6 +396,7 @@ test("product path descriptor→stream→import limpia el ZIP incluso con éxito
       hslOrigin: HSL_ORIGIN,
       importZip: async (zipPath, options) => {
         importedPath = zipPath;
+        assert.equal(options.requireOfficialManifest, true);
         assert.equal(options.expectedPackId, PACK_ID);
         assert.deepEqual(await fsp.readFile(zipPath), bytes);
         return { ok: true, state: { selected: PACK_ID } };
@@ -405,7 +406,7 @@ test("product path descriptor→stream→import limpia el ZIP incluso con éxito
       resolveSession: async () => session(),
       tempBaseDir,
     });
-    assert.equal(result.status, "imported");
+    assert.equal(result.status, "verification-pending");
     assert.deepEqual(result.importResult.state, { selected: PACK_ID });
     await assert.rejects(fsp.stat(importedPath), /ENOENT/);
     assert.deepEqual(await fsp.readdir(tempBaseDir), []);
@@ -413,7 +414,7 @@ test("product path descriptor→stream→import limpia el ZIP incluso con éxito
   });
 });
 
-test("product path finaliza una importación legacy verificada sin manifest competitivo", async () => {
+test("si se pierde el manifiesto tras el commit no hay recibo ni confirmación de procedencia", async () => {
   await withTempDir(async (tempBaseDir) => {
     const bytes = Buffer.from("official legacy artifact");
     let fetches = 0;
@@ -442,9 +443,9 @@ test("product path finaliza una importación legacy verificada sin manifest comp
         return { receipt: value, receiptPath: "receipt.json" };
       },
     });
-    assert.equal(result.status, "imported", JSON.stringify(result));
-    assert.equal(result.provenance.receipt.competitionManifestSha256, null);
-    assert.equal(receipts.length, 1);
+    assert.equal(result.status, "verification-pending");
+    assert.equal(result.diagnosticCode, "missing_manifest");
+    assert.equal(receipts.length, 0);
     assert.deepEqual(await fsp.readdir(tempBaseDir), []);
   });
 });
@@ -509,6 +510,14 @@ test("real importer recovers install-to-receipt crash only after re-verifying th
     }, null, 2)}\n`, "utf8");
     const loaded = loadPackFromDir(source);
     assert.equal(loaded.loaded, true);
+    const missing = path.join(root, "no-manifest.zip");
+    const unsupported = path.join(root, "v1.zip");
+    await zipDirectory(source, missing);
+    const packPath = path.join(source, "pack.json");
+    const original = await fsp.readFile(packPath);
+    await fsp.writeFile(packPath, JSON.stringify({ ...JSON.parse(original), packVersion: 1 }));
+    await zipDirectory(source, unsupported);
+    await fsp.writeFile(packPath, original);
     await writeCompetitionManifest(loaded.pack);
     const artifactPath = path.join(root, "official.zip");
     await zipDirectory(source, artifactPath);
@@ -537,12 +546,27 @@ test("real importer recovers install-to-receipt crash only after re-verifying th
       tempBaseDir: path.join(root, "downloads"),
     };
     await fsp.mkdir(common.tempBaseDir, { recursive: true });
+    for (const [file, expected] of [[missing, "invalid-pack"], [unsupported, "unsupported-pack-version"]]) {
+      const bytes = await fsp.readFile(file);
+      let calls = 0;
+      const result = await executeRemotePackImport({
+        ...common,
+        fetchImpl: async () => ++calls === 1 ? new Response(JSON.stringify({
+          version: 1, packId, artifact: { downloadUrl: ARTIFACT_URL, sha256: sha256(bytes), sizeBytes: bytes.length },
+        })) : streamResponse([bytes]),
+      });
+      assert.equal(result.status, expected, JSON.stringify(result));
+      assert.equal(calls, 2);
+      assert.deepEqual(await fsp.readdir(library), []);
+      assert.deepEqual(await fsp.readdir(common.tempBaseDir), []);
+      assert.equal(readPackProvenanceReceipt(config, packId).exists, false);
+    }
     const crashed = await executeRemotePackImport({
       ...common,
       fetchImpl: fetchForAttempt(),
       writePackProvenanceReceiptImpl: async () => { throw new Error("simulated-crash-after-install"); },
     });
-    assert.equal(crashed.status, "remote-error");
+    assert.equal(crashed.status, "verification-pending");
     assert.equal(readPackProvenanceReceipt(config, packId).ok, false);
 
     await recoverAlreadyInstalledProvenance(common, descriptorValue, {

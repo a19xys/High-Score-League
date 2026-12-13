@@ -153,11 +153,7 @@ function printHelp() {
   console.log("Diagnostico:");
   console.log("  node app.js diagnose");
   console.log("");
-  console.log("Desarrollo:");
-  console.log("  node app.js sync-plugin [--dry-run]");
-  console.log("");
   console.log("Juego:");
-  console.log("  node app.js play <rom>");
   console.log("  node app.js practice <rom>");
   console.log("");
   console.log("Eventos:");

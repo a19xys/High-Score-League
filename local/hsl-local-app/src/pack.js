@@ -7,42 +7,6 @@ function getDefaultPackPath(appDir) {
   return path.join(path.resolve(appDir, ".."), "pack.json");
 }
 
-/**
- * @deprecated Compatibilidad para packVersion 1 y su MAME embebido/pack-local.
- * El reemplazo es packVersion 2 + runtime compartido. No eliminar hasta que
- * competicion v2, catalogo/instalador y dev bridge esten migrados.
- */
-function resolvePackMamePaths(pack, packDir) {
-  if (pack?.packVersion === 2 || pack?.contract?.version === 2) {
-    return {
-      executablePath: null,
-      workingDir: null,
-      pluginName: pack?.capture?.pluginName || pack?.contract?.capture?.pluginName || "hsl-score",
-      requiresSharedMameRuntime: true,
-    };
-  }
-
-  const mame = pack?.mame || {};
-
-  return {
-    executablePath: resolvePackRelativePath(mame.relativeExecutablePath || mame.executablePath, packDir),
-    workingDir: resolvePackRelativePath(mame.workingDir, packDir),
-    pluginName: mame.pluginName,
-  };
-}
-
-function resolvePackRelativePath(value, packDir) {
-  if (!value || typeof value !== "string") {
-    return null;
-  }
-
-  if (path.isAbsolute(value)) {
-    return value;
-  }
-
-  return path.resolve(packDir, value);
-}
-
 function validatePack(pack) {
   return normalizePackContract(pack).errors;
 }
@@ -65,21 +29,27 @@ function loadPack(packPath) {
     packRoot,
   });
   const errors = contract.errors;
+  if (errors.length || !contract.normalized) {
+    // Keep an ID for collision detection, never operational fields from a rejected file.
+    return {
+      loaded: true,
+      code: contract.code || "invalid_pack",
+      errors, packPath, warnings: [],
+      pack: {
+        packId: typeof pack?.packId === "string" ? pack.packId : null,
+        packVersion: typeof pack?.packVersion === "number" ? pack.packVersion : null,
+        packPath, packRoot, errors, contract: null,
+      },
+    };
+  }
   const metadata = loadPackMetadata(packRoot);
-  const normalized = contract.normalized || {};
-
   return {
     pack: {
-      ...pack,
-      ...normalized,
-      contract: normalized.contract || null,
-      contractStatus: normalized.contractStatus || null,
-      deprecated: normalized.deprecated === true,
-      deprecationReason: normalized.deprecationReason || null,
+      ...contract.normalized,
+      title: typeof pack.title === "string" ? pack.title : null,
       errors,
       packPath,
       packRoot,
-      replacement: normalized.replacement || null,
       metadata: metadata.metadata,
       metadataLoaded: metadata.loaded,
       metadataPath: metadata.metadataPath,
@@ -118,6 +88,5 @@ module.exports = {
   loadPack,
   loadPackFromDir,
   normalizePackContract,
-  resolvePackMamePaths,
   validatePack,
 };

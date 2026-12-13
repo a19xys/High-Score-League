@@ -8,7 +8,7 @@ const packageMetadata = require("../package.json");
 const packageLock = require("../package-lock.json");
 const builder = require("../electron-builder.config.cjs");
 const { loadConfig } = require("../src/config");
-const { getRepoPluginDir } = require("../src/dev-sync-plugin");
+const { getRepoPluginDir } = require("../src/product-plugin");
 const { inspectBundledMameRuntime } = require("../src/shared-mame-runtime");
 const { readMameRuntimeManifest, validateMameRuntimeManifest } = require("../src/mame-runtime-manifest");
 const { compareMameVersions, isMameVersionCompatible, parseMameVersion } = require("../src/mame-version");
@@ -486,4 +486,16 @@ test("renderer version comes through the narrow preload bridge", async () => {
   assert.match(appSource, /window\.hslLauncher\?\.productVersion/);
   assert.match(preloadSource, /hsl-product-version/);
   assert.match(preloadSource, /productVersion/);
+});
+
+test("el smoke espera renderer-ready y no certifica el arranque solo con main-ready", async () => {
+  const { waitForFile } = require("../scripts/smoke-packaged");
+  await withTempDir(async (root) => {
+    const file = path.join(root, "readiness.json");
+    await fsp.writeFile(file, JSON.stringify({ phase: "main-ready", rendererReady: false }));
+    await assert.rejects(waitForFile(file, 1000, { exitCode: 0 }), /antes de readiness/);
+    const ready = { phase: "renderer-ready", rendererReady: true };
+    await fsp.writeFile(file, JSON.stringify(ready));
+    assert.deepEqual(await waitForFile(file, 1000, { exitCode: 0 }), ready);
+  });
 });

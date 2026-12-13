@@ -4,10 +4,10 @@
 > v2 y Space Invaders r2) está en
 > [`local-competition-integrity-closure-1.md`](local-competition-integrity-closure-1.md).
 
-`packVersion: 2` es el contrato actual para packs ligeros. El pack no contiene
-MAME: declara recursos relativos y la app usa un runtime compartido. V1 sigue
-visible y practicable como legacy/deprecated, pero no recibe la autoridad de
-Competición protegida descrita aquí.
+Solo se admite el número `2` en `packVersion`. El pack declara recursos
+relativos y el launcher aporta el runtime MAME compartido. El formato 1
+se rechaza sin modificar sus archivos. La versión de los contratos internos
+de integridad, recibos y transporte es independiente.
 
 ## Campos
 
@@ -178,14 +178,12 @@ seed de Competition, scripts, plugin o ROM old sobre target. El estado mutable
 externalizado bajo `userData/runtime` sobrevive; ante un path mutable aún
 interno sin contrato explícito, prevalecen los bytes target.
 
-## Pack de referencia
+## Referencia de Space Invaders
 
-Space Invaders conserva `space-invaders-s1-w1-r1`, MAME 0.287, Lives=3, Bonus
-Life=1500 y `cfg/` vacío. Usa `invaders-game-mode-final-v1`; su investigación y
-QA real se documentan en `local/docs/space-invaders-pack-v2-real-1.md`.
+Ambas revisiones usan el formato 2. La copia local `space-invaders-s1-w1-r1`
+carece de `integrity`, `capture.automatic` y manifiesto competitivo. Puede
+servir para Practice. Para instalar r2 hay que elegir otra biblioteca vacía.
+La estrategia `invaders-game-mode-final-v1` y el manifiesto protegido
+corresponden a r2. El nombre del directorio carece de autoridad.
 
-## Compatibilidad legacy
-
-V1 continúa soportado para discovery, dev bridge, apertura y Práctica. No se
-migra automáticamente ni se copia MAME o ROM al repositorio. Su retirada queda
-fuera de este hardening.
+Consúltese [el procedimiento de verificación y recuperación](pack-contract-v1-retirement-1.md).

@@ -1,5 +1,7 @@
 # LOCAL-SHARED-MAME-RUNTIME-1
 
+> Documento histórico. Las referencias al formato de pack 1, MAME incluido, copia manual del plugin o captura antigua han quedado sustituidas por [el contrato vigente](pack-contract-v1-retirement-1.md).
+
 Primera capa real de runtime MAME compartido para packs `packVersion: 2`.
 
 ## Que implementa

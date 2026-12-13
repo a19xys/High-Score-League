@@ -46,5 +46,5 @@ test("administrative controls are independent from devBridge", async () => {
   assert.doesNotMatch(render(false, true), /force-account-sync|force-ranking-refresh/);
   assert.match(render(true, false), /force-account-sync/);
   assert.match(render(true, false), /force-ranking-refresh/);
-  assert.match(render(true, false), /data-action="sync-plugin" disabled/);
+  assert.doesNotMatch(render(true, true), /sync-plugin/);
 });

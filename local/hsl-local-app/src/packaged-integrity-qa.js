@@ -11,7 +11,7 @@ const { derivePackRevisionStatus } = require("./pack-revision-status");
 const { readPackProvenanceReceipt } = require("./pack-provenance");
 const { stagePackZipForUpdate } = require("./pack-importer");
 const { executeRemotePackUpdate } = require("./remote-pack-update");
-const { getRepoPluginDir } = require("./dev-sync-plugin");
+const { getRepoPluginDir } = require("./product-plugin");
 const { getProductRuntime } = require("./product-runtime");
 const {
   buildRunInputManifest,
@@ -90,24 +90,48 @@ async function runPackagedRevisionQa(config, runRoot) {
   if (stagedSource.manifest.manifestSha256 !== fixture.competitionManifestSha256) {
     throw new Error("El manifest del target empaquetado no coincide con la fixture declarada.");
   }
-  const oldPackId = fixture.targetPackId === "space-invaders-s1-w1-r2"
-    ? "space-invaders-s1-w1-r1"
-    : "packaged-revision-previous";
+  // The positive update always starts from a synthetic managed revision.
+  const oldPackId = "packaged-revision-previous";
   await fsp.cp(sourceDir, finalDir, { recursive: true, errorOnExist: true, force: false });
   const oldJsonPath = path.join(finalDir, "pack.json");
   const oldJson = JSON.parse(await fsp.readFile(oldJsonPath, "utf8"));
   oldJson.packId = oldPackId;
+  await setPackDirectory(qaConfig, libraryRoot);
+  await fsp.unlink(path.join(finalDir, "competition-manifest.json"));
+  await fsp.writeFile(oldJsonPath, JSON.stringify({ ...oldJson, packVersion: 1 }));
+  const rejected = loadPackFromDir(finalDir);
+  if (rejected.code !== "unsupported_pack_version") throw new Error("El producto empaquetado no rechazó el formato 1.");
+
+  const practice = structuredClone(oldJson);
+  delete practice.mame.profiles.competition.integrity;
+  delete practice.capture.automatic;
+  const practiceBytes = JSON.stringify(practice);
+  await fsp.writeFile(oldJsonPath, practiceBytes);
+  const local = loadPackFromDir(finalDir);
+  if (!local.loaded || local.errors?.length) throw new Error("Fixture de Practice no válida.");
+  let descriptorRequests = 0;
+  const blocked = await executeRemotePackUpdate({
+    config: qaConfig,
+    oldPack: { gameId: local.pack.gameId, packDir: finalDir, packId: oldPackId, weekId: local.pack.weekId },
+    requestPackDescriptorImpl: async () => { descriptorRequests += 1; throw new Error("Solicitud inesperada."); },
+    targetPackId: fixture.targetPackId,
+  });
+  if (blocked.status !== "clean-install-required" || descriptorRequests !== 0
+      || await fsp.readFile(oldJsonPath, "utf8") !== practiceBytes) {
+    throw new Error("La revisión de Practice no quedó protegida frente a la actualización automática.");
+  }
+
   await fsp.writeFile(oldJsonPath, `${JSON.stringify(oldJson, null, 2)}\n`, "utf8");
   const loadedOld = loadPackFromDir(finalDir);
   if (!loadedOld.loaded || loadedOld.errors?.length > 0) throw new Error("No se pudo preparar la revisión old de QA.");
   await writeCompetitionManifest(loadedOld.pack);
-  await setPackDirectory(qaConfig, libraryRoot);
 
   const before = await scanPackLibrary(qaConfig);
   const oldRevision = derivePackRevisionStatus({
     authorityConfirmed: true,
     capability: { publishedPackId: fixture.targetPackId },
     localPackId: oldPackId,
+    installationVerified: Boolean(before.packs[0]?.verifiedManifestSha256),
     revisionManaged: true,
   });
   const oldAccess = readyLocalRevision(oldRevision);
@@ -125,7 +149,7 @@ async function runPackagedRevisionQa(config, runRoot) {
       filePath: fixture.artifactPath,
       tempDir: null,
     }),
-    ensureFreshCapability: async () => ({ ok: true, capability: { publishedPackId: fixture.targetPackId } }),
+    ensureFreshCapability: async () => ({ ok: true, capability: { currentConclusive: true, publishedPackId: fixture.targetPackId } }),
     isOperationBlocked: async () => false,
     oldPack: {
       gameId: loadedOld.pack.gameId,
@@ -158,6 +182,7 @@ async function runPackagedRevisionQa(config, runRoot) {
     authorityConfirmed: true,
     capability: { publishedPackId: fixture.targetPackId },
     localPackId: installed?.packId,
+    installationVerified: installed?.verifiedManifestSha256 === fixture.competitionManifestSha256,
     provenanceVerified: receipt.ok,
     revisionManaged: true,
   });
@@ -171,6 +196,10 @@ async function runPackagedRevisionQa(config, runRoot) {
     artifactSha256: fixture.artifactSha256,
     artifactSizeBytes: fixture.artifactSizeBytes,
     bookkeepingRuns,
+    rejectedVersion: rejected.code,
+    practiceOnlyUpdate: blocked.status,
+    practiceOnlyDescriptorRequests: descriptorRequests,
+    competitionManifestSha256: receipt.receipt.competitionManifestSha256,
     competitionAfter: currentAccess.canPlayCompetition,
     competitionBefore: oldAccess.canPlayCompetition,
     exactProductionArtifact: fixture.targetPackId === "space-invaders-s1-w1-r2"

@@ -1,3 +1,9 @@
+const PACK_IMPORT_BLOCKS = Object.freeze({
+  "clean-install-required": ["Se necesita una instalación limpia", "Esta copia no admite actualización automática. Instala la revisión publicada en una biblioteca nueva o vacía. Se conservará la instalación anterior."],
+  "unsupported-pack-version": ["Formato de pack incompatible", "Instala un pack de formato 2. Tus archivos se conservan."],
+  "revision-unknown": ["Revisión sin confirmar", "No se ha podido confirmar la revisión publicada. Vuelve a intentarlo más tarde."],
+});
+
 import { escapeHtml } from "./html.js";
 import { renderIcon } from "./icon.js";
 
@@ -186,7 +192,11 @@ function renderPackDeepLinkDialog(dialog) {
     { action: "accept-pack-deeplink", label: "Añadir pack", variant: "primary" },
   ];
 
-  if (dialog.status === "already-current") {
+  if (Object.hasOwn(PACK_IMPORT_BLOCKS, dialog.status)) {
+    eyebrow = "Biblioteca";
+    [title, description] = PACK_IMPORT_BLOCKS[dialog.status];
+    buttons = [{ action: "cancel-pack-deeplink", autofocus: true, label: "Aceptar", variant: "primary" }];
+  } else if (dialog.status === "already-current") {
     eyebrow = "Biblioteca";
     title = "Pack actualizado";
     description = "Este pack ya está actualizado.";
@@ -211,7 +221,7 @@ function renderPackDeepLinkDialog(dialog) {
   } else if (dialog.status === "revision-conflict") {
     eyebrow = "Biblioteca";
     title = "Conflicto de revisiones";
-    description = "Hay varias revisiones locales de esta familia. Revísalas antes de actualizar.";
+    description = "Hay copias en conflicto, un recibo incompatible o una actualización pendiente. Conserva los archivos y revisa la biblioteca.";
     buttons = [{ action: "cancel-pack-deeplink", autofocus: true, label: "Aceptar", variant: "primary" }];
   } else if (dialog.status === "target-not-current") {
     eyebrow = "Actualización disponible";
@@ -246,6 +256,8 @@ function renderPackDeepLinkDialog(dialog) {
 
 function renderPackDeepLinkResultDialog(dialog) {
   const copies = {
+    ...PACK_IMPORT_BLOCKS,
+    "verification-pending": ["Pack instalado sin verificar", "Vuelve a abrir el enlace oficial para verificarlo antes de competir."],
     "already-current": ["Pack actualizado", "Este pack ya está actualizado."],
     "already-installed": ["Pack ya instalado", "Este pack ya está en tu biblioteca."],
     cancelled: ["Importación cancelada", "No se ha instalado nada."],

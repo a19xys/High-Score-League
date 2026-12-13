@@ -1,4 +1,4 @@
-# Actualización remota segura de packs v1
+# Actualización remota segura de packs de formato 2
 
 ## Identidades y autoridad
 
@@ -36,8 +36,9 @@ La derivación central produce `current`, `outdated`, `current-unverified` o
 Justo antes de una nueva Competition Protected se exige una confirmación remota
 actual de `publishedPackId`; una cache durable no basta. Una partida que ya
 arrancó conserva el contrato offline: MAME continúa, el candidate se finaliza y
-la score puede quedar pending. Los packs legacy no revision-managed mantienen
-su semántica anterior.
+la puntuación puede quedar pendiente. Una revisión sin perfil competitivo o
+sin manifiesto verificable solo admite una instalación limpia en otra raíz.
+Véase [el procedimiento de recuperación](pack-contract-v1-retirement-1.md).
 
 El fingerprint local del intento competitivo incluye `packId`, además de la
 identidad de instancia. Un reemplazo sobre el mismo path no puede reutilizar un
@@ -50,7 +51,7 @@ El protocolo sigue siendo `highscoreleague://import-pack/<packId>`. La
 Biblioteca y el deep link clasifican la familia local antes de descargar:
 
 - sin familia local: importación remota normal;
-- una revisión old y target published: `update-available`;
+- origen único gestionable, manifiesto comprobado y destino publicado confirmado → `update-available`.
 - target exacto con provenance: `already-current`, con cero descarga;
 - target exacto manual: verificación mediante artifact oficial;
 - copias old/target o candidatos ambiguos: `revision-conflict`, sin borrado.
@@ -87,6 +88,13 @@ rutas del JSON como input confiable. Un rollback sólo elimina la provenance
 target creada por esa transacción si sigue siendo exactamente su receipt; la
 provenance histórica old no se hereda ni se destruye.
 
+Los journals nuevos incluyen `oldFingerprint` con las huellas de `pack.json` y
+del manifiesto de origen. Se conserva la lectura del esquema anterior sin
+atribuirle esa prueba. Antes de concluir se exige coincidencia entre manifiesto
+verificado, journal y recibo. Si hay una discrepancia o una ruta ocupada sin
+identificar, se conservan las copias y el journal para revisión local. El
+launcher bloquea la siguiente sustitución en esa ruta.
+
 ## Estado local preservado
 
 Los scopes de score continúan separados por `packId`: pending/sent/rejected,
@@ -105,13 +113,14 @@ contrato general seguro de migración.
 
 ## QA y límite pendiente
 
-El harness local usa el artifact exacto preparado para Space Invaders r2
+La referencia del artefacto exacto para Space Invaders r2 es
 (37 130 293 bytes, SHA-256
 `181e0f344087f3511d4826b93b9ed45510b205eccdb014370042b42b1de3cb69`,
 manifest
-`782a2ca4b8a818dd44ec6279951022c9e6c804b5e7051877d6a762753bd02d53`)
-contra una Biblioteca temporal con r1 instalada. No publica r2 ni muta R2 o
-Supabase.
+`782a2ca4b8a818dd44ec6279951022c9e6c804b5e7051877d6a762753bd02d53`). La prueba positiva parte de una revisión anterior sintética y gestionable.
+Se comprueba por separado una revisión sin perfil Protected. Si se usa un ZIP
+reconstruido o sintético, `exactProductionArtifact` es falso. Ninguna de estas
+pruebas acredita disponibilidad en R2.
 
 El backend Protected aún tiene una policy por week y congela su identidad tras
 la primera submission. Rotar de nuevo el pack dentro de una week ya frozen no

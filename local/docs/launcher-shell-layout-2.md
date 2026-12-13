@@ -1,5 +1,7 @@
 # LOCAL-LAUNCHER-SHELL-LAYOUT-2
 
+> Documento histórico. Las referencias al formato de pack 1, MAME incluido, copia manual del plugin o captura antigua han quedado sustituidas por [el contrato vigente](pack-contract-v1-retirement-1.md).
+
 La GUI local se reorganiza como shell de escritorio de dos paneles.
 
 ## Layout

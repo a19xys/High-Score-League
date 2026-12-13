@@ -1,3 +1,4 @@
+const practiceConfig = require("../test-support/practice-config.cjs");
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const { EventEmitter } = require("node:events");
@@ -74,12 +75,12 @@ test("suspend time is excluded and resume continues monotonic accumulation", asy
   assert.equal(events[0].mode, "competition");
 });
 
-test("anonymous preparation and child error before spawn produce no event", async () => {
+test("anonymous preparation and child error before spawn produce no event", async (t) => {
   const events = [];
   const recorder = createPlayTimeRecorder();
   assert.equal(recorder.prepare(input(fakeStore(events), { userId: null })), null);
   const lifecycle = recorder.prepare(input(fakeStore(events)));
-  const config = { mame: { executablePath: "C:/MAME/mame.exe", workingDir: "C:/MAME" } };
+  const config = practiceConfig(t);
   const originalLog = console.log;
   console.log = () => {};
   try {
@@ -94,7 +95,7 @@ test("anonymous preparation and child error before spawn produce no event", asyn
   assert.equal(events.length, 0);
 });
 
-test("MAME lifecycle records practice after spawn even with nonzero exit", async () => {
+test("MAME lifecycle records practice after spawn even with nonzero exit", async (t) => {
   let monotonic = 0n;
   const events = [];
   const recorder = createPlayTimeRecorder({
@@ -102,7 +103,7 @@ test("MAME lifecycle records practice after spawn even with nonzero exit", async
     randomUUID: () => "33333333-3333-4333-8333-333333333333",
   });
   const lifecycle = recorder.prepare(input(fakeStore(events)));
-  const config = { mame: { executablePath: "C:/MAME/mame.exe", workingDir: "C:/MAME" } };
+  const config = practiceConfig(t);
   const originalLog = console.log;
   console.log = () => {};
   try {

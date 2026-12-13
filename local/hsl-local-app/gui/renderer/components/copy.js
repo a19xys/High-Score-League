@@ -6,7 +6,6 @@ export const COPY = {
     play: "Jugar",
     practice: "Practicar",
     refresh: "Actualizar estado",
-    syncPlugin: "Sincronizar plugin",
   },
   launcherSubtitle: "Tu compañero para jugar la liga",
 };
@@ -20,9 +19,7 @@ export function getPackLabel(bridge) {
     return "Pack cargado";
   }
 
-  if (bridge?.devBridge) {
-    return "Pack de desarrollo cargado";
-  }
+  if (bridge?.errorCode === "unsupported_pack_version") return "Formato de pack incompatible";
 
   if (bridge?.packLoaded) {
     return "Pack cargado";

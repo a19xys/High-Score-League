@@ -30,10 +30,6 @@ const {
 const { buildDiagnoseReport } = require("../src/diagnose");
 const { writeDiagnosticReport } = require("../src/diagnostic-logs");
 const { listJsonFiles, readEventFile } = require("../src/event-files");
-const {
-  adoptNewStagingEvents,
-  listPendingFileSnapshot,
-} = require("../src/staging-event-adoption");
 const { launchMame, launchMameDetailed } = require("../src/mame-launcher");
 const { finalizeCompetitionRun } = require("../src/competition-run-finalizer");
 const { formatPlayTime } = require("../src/playtime-format");
@@ -81,17 +77,16 @@ const {
   toRendererContentState,
 } = require("../src/pack-content");
 const { prepareV2CompetitionRun } = require("../src/mame-plugin-run");
-const { loadPackFromDir, resolvePackMamePaths } = require("../src/pack");
+const { loadPackFromDir } = require("../src/pack");
 const { readRecentPackState, writeLastOpenedPack } = require("../src/recent-packs");
 const { writeSharedMameRuntime } = require("../src/shared-mame-runtime");
-const { printSyncPluginResult, syncPluginToPack } = require("../src/dev-sync-plugin");
 const { submitAll } = require("../src/submission-service");
 const { combineAbortSignals } = require("../src/remote-request");
 const { isRemotePackId } = require("../src/pack-deeplink");
 const { executeRemotePackImport } = require("../src/remote-pack-import");
 const { executeRemotePackUpdate, recoverPackUpdates } = require("../src/remote-pack-update");
 const { readPackProvenanceReceipt } = require("../src/pack-provenance");
-const { COMPETITION_MANIFEST_FILENAME, sha256 } = require("../src/competition-manifest");
+const { COMPETITION_MANIFEST_FILENAME, sha256, verifyCompetitionManifest } = require("../src/competition-manifest");
 const { derivePackRevisionStatus, isRevisionManagedPack } = require("../src/pack-revision-status");
 const { moveFileSafe, readFailureNote, restoreBoxToPending } = require("../src/file-queue");
 const {
@@ -212,25 +207,24 @@ function createMameUpdateBlockLifecycle() {
 }
 
 function deriveLibraryPackRevision(pack, capability, config) {
-  const revisionManaged = isRevisionManagedPack(pack || {});
-  let provenanceVerified = false;
-  if (revisionManaged && pack?.packId && pack?.packDir) {
-    let manifestStateKnown = false;
-    let competitionManifestSha256 = null;
+  const revisionManaged = pack?.packVersion === 2 && pack.revisionManaged === true;
+  const digest = pack?.verifiedManifestSha256;
+  let installationVerified = false;
+  if (revisionManaged && digest && isRemotePackId(pack.packId) && pack.packDir
+      && pack.status !== "error" && !pack.duplicatePackId && !pack.revisionConflict) {
+    // The scan checked the covered files. Invalidate its result if the manifest changed.
     try {
-      competitionManifestSha256 = sha256(fs.readFileSync(path.join(pack.packDir, COMPETITION_MANIFEST_FILENAME)));
-      manifestStateKnown = true;
-    } catch (error) {
-      manifestStateKnown = error?.code === "ENOENT";
-    }
-    if (manifestStateKnown) {
-      provenanceVerified = readPackProvenanceReceipt(config, pack.packId, {
-        competitionManifestSha256,
-      }).ok;
-    }
+      installationVerified = digest === sha256(fs.readFileSync(path.join(pack.packDir, COMPETITION_MANIFEST_FILENAME)));
+    } catch {}
   }
+  const receipt = installationVerified ? readPackProvenanceReceipt(config, pack.packId, {
+    competitionManifestSha256: digest,
+  }) : null;
+  const receiptConflict = receipt?.exists && !receipt.ok;
+  const provenanceVerified = receipt?.ok === true;
   const revision = derivePackRevisionStatus({
     capability,
+    installationVerified: installationVerified && !receiptConflict,
     localPackId: pack?.packId,
     provenanceVerified,
     revisionManaged,
@@ -238,6 +232,9 @@ function deriveLibraryPackRevision(pack, capability, config) {
   return {
     ...pack,
     publishedPackId: revision.publishedPackId,
+    revisionConflict: Boolean(pack.revisionConflict || receiptConflict),
+    requiresCleanInstall: pack?.packVersion === 2 && !installationVerified
+      && !pack.duplicatePackId && !pack.revisionConflict && Boolean(pack.weekId),
     revisionManaged,
     revisionReason: revision.reason,
     revisionStatus: revision.status,
@@ -311,10 +308,6 @@ function getRemoteBootstrapState() {
 
 function resolveCanonicalSessionForRemote(options = {}) {
   return resolveCanonicalSessionResult(loadRuntimeConfig(), options);
-}
-
-function getPackPluginName(pack) {
-  return pack?.mame?.pluginName || pack?.capture?.pluginName || pack?.contract?.capture?.pluginName || pack?.plugin?.name || "hsl-score";
 }
 
 function setRemoteDiagnosticsProvider(provider) {
@@ -673,68 +666,33 @@ function deriveOpenedPackConfig(baseConfig, pack) {
     ],
     webBaseUrl: trustedWebBaseUrl,
   };
-  const pluginName = getPackPluginName(pack);
-  const requiresSharedMameRuntime = pack?.packVersion === 2 || pack?.contract?.version === 2;
-  const mame = {
-    ...resolvePackMamePaths(
-      {
-        ...pack,
-        mame: {
-          ...pack.mame,
-          pluginName,
-        },
-      },
-      pack.packRoot
-    ),
-    pluginName,
-  };
-  const eventsBaseDirAbs = requiresSharedMameRuntime
-    ? baseConfig.eventsBaseDirAbs || path.join(baseConfig.userDataDir, "events")
-    : path.join(mame.workingDir, "plugins", pluginName, "events");
-  const eventsFailedDirAbs = requiresSharedMameRuntime
-    ? baseConfig.eventsFailedDirAbs || path.join(eventsBaseDirAbs, "failed")
-    : path.join(eventsBaseDirAbs, "failed");
-  const eventsPendingDirAbs = requiresSharedMameRuntime
-    ? baseConfig.eventsPendingDirAbs || path.join(eventsBaseDirAbs, "pending")
-    : path.join(eventsBaseDirAbs, "pending");
-  const eventsSentDirAbs = requiresSharedMameRuntime
-    ? baseConfig.eventsSentDirAbs || path.join(eventsBaseDirAbs, "sent")
-    : path.join(eventsBaseDirAbs, "sent");
-  const eventQueueRole = requiresSharedMameRuntime ? "legacy-global" : "plugin-staging";
+  if (pack.packVersion !== 2 || pack.contract?.version !== 2 || pack.errors?.length) {
+    throw new Error("Se requiere un pack válido de formato 2.");
+  }
+  const eventsBaseDirAbs = baseConfig.eventsBaseDirAbs || path.join(baseConfig.userDataDir, "events");
 
   return {
     ...baseConfig,
     configSource: "pack abierto",
     defaultWeekId: pack.weekId,
     eventsBaseDirAbs,
-    eventsFailedDir: null,
-    eventsFailedDirAbs,
-    eventsPendingDir: null,
-    eventsPendingDirAbs,
-    eventsSentDir: null,
-    eventsSentDirAbs,
-    eventsSource: requiresSharedMameRuntime ? baseConfig.eventsSource || "userData" : "opened-pack",
-    eventQueueRole,
-    legacyEventsBaseDirAbs: requiresSharedMameRuntime ? eventsBaseDirAbs : null,
-    legacyEventsFailedDirAbs: requiresSharedMameRuntime ? eventsFailedDirAbs : null,
-    legacyEventsPendingDirAbs: requiresSharedMameRuntime ? eventsPendingDirAbs : null,
-    legacyEventsSentDirAbs: requiresSharedMameRuntime ? eventsSentDirAbs : null,
-    mame,
-    mameSource: requiresSharedMameRuntime ? "shared-runtime-pending" : "opened-pack",
+    eventsFailedDirAbs: baseConfig.eventsFailedDirAbs || path.join(eventsBaseDirAbs, "failed"),
+    eventsPendingDirAbs: baseConfig.eventsPendingDirAbs || path.join(eventsBaseDirAbs, "pending"),
+    eventsSentDirAbs: baseConfig.eventsSentDirAbs || path.join(eventsBaseDirAbs, "sent"),
+    eventsSource: baseConfig.eventsSource || "userData",
+    eventQueueRole: "legacy-global",
     pack: normalizedPack,
     packErrors: pack.errors || [],
     packLoaded: true,
     packPath: pack.packPath,
     packRoot: pack.packRoot,
-    requiresSharedMameRuntime,
     webBaseUrl: trustedWebBaseUrl,
   };
 }
 
 function deriveLibraryIssueConfig(baseConfig, item) {
   const pack = {
-    contractStatus: item.contractStatus || null,
-    deprecated: Boolean(item.deprecated),
+    errorCode: item.errorCode || "invalid_pack",
     duplicateGroup: false,
     duplicatePackId: Boolean(item.duplicatePackId),
     duplicatePaths: item.duplicatePaths || [],
@@ -756,22 +714,22 @@ function deriveLibraryIssueConfig(baseConfig, item) {
       year: item.year || null,
     },
     packId: item.packId || null,
-    packRoot: item.packDir || null,
+    packRoot: item.errorCode ? null : item.packDir || null,
     rom: item.rom || null,
     seasonId: item.seasonId || null,
     seasonName: item.seasonName || null,
     seasonSlug: item.seasonSlug || null,
-    weekId: item.weekId || null,
+    weekId: item.errorCode ? null : item.weekId || null,
     weekNumber: item.weekNumber || null,
   };
 
   return {
     ...baseConfig,
     configSource: "pack con errores",
-    defaultWeekId: item.weekId || null,
+    defaultWeekId: null,
     pack,
     packErrors: item.errors || [],
-    packLoaded: true,
+    packLoaded: false,
     packPath: item.packPath || null,
     packRoot: item.packDir || null,
     webBaseUrl: baseConfig.webBaseUrl,
@@ -801,7 +759,6 @@ function deriveNoActivePackConfig(baseConfig) {
     packLoaded: false,
     packPath: null,
     packRoot: null,
-    requiresSharedMameRuntime: false,
   };
 }
 
@@ -854,7 +811,7 @@ async function readRememberedLibraryPack(config, library) {
     ? library.packs.find((pack) => normalizedPath(pack.packDir) === normalizedPath(legacy.lastOpenedPackDir))
     : null;
 
-  if (legacyPack) {
+  if (legacyPack && legacyPack.status !== "error") {
     await writeLibrarySelection(config, libraryRoot, legacyPack).catch(() => null);
   }
 
@@ -883,6 +840,7 @@ function materializeLibrarySelection(pack, libraryRoot, source) {
     if (!result.ok) {
       activeLibraryIssue = {
         ...pack,
+        errorCode: result.code,
         errors: [...new Set([...(pack.errors || []), ...(result.errors || [])])],
         selectedAt: new Date().toISOString(),
         status: "error",
@@ -890,7 +848,7 @@ function materializeLibrarySelection(pack, libraryRoot, source) {
     } else {
       activeOpenedPack = {
         openedAt: new Date().toISOString(),
-        pack: result.pack,
+        pack: { ...result.pack, verifiedManifestSha256: pack.revisionConflict ? null : pack.verifiedManifestSha256 || null },
         remembered: source === "remembered",
       };
     }
@@ -952,7 +910,7 @@ async function reconcileLibrarySelection(config, library, preferences = {}) {
 
   let warning = remembered.error || null;
 
-  if (!active && candidate) {
+  if (!active && candidate && !activeLibraryIssue) {
     try {
       await writeLibrarySelection(config, libraryRoot, candidate);
       await writeLastOpenedPack(config, candidate.packDir);
@@ -964,7 +922,7 @@ async function reconcileLibrarySelection(config, library, preferences = {}) {
   return {
     activeInstanceKey: candidate.instanceKey,
     activePackDir: candidate.packDir,
-    rememberedInstanceKey: candidate.instanceKey,
+    rememberedInstanceKey: activeLibraryIssue ? remembered.rememberedInstanceKey : candidate.instanceKey,
     rootKey,
     source,
     warning,
@@ -1048,7 +1006,7 @@ function readPackForGui(packDir) {
 
     if (result.errors.length > 0) {
       return {
-        code: "invalid_pack",
+        code: result.code || "invalid_pack",
         errors: result.errors,
         ok: false,
         packDir,
@@ -1312,7 +1270,7 @@ function getEmptyQueueState(config, reason) {
 }
 
 async function getScopedGuiConfig(baseConfig, session) {
-  if (!baseConfig.packLoaded || !baseConfig.pack?.rom) {
+  if (!baseConfig.packLoaded || !baseConfig.pack?.rom || baseConfig.pack.contract?.version !== 2 || baseConfig.packErrors?.length) {
     return {
       config: baseConfig,
       reason: "Selecciona un pack real de la biblioteca para usar su cola local.",
@@ -1463,7 +1421,7 @@ async function stateFromContext(context) {
     packs: library.packs.map((pack) => ({
       ...deriveLibraryPackRevision(pack, getWeekCapability(pack.weekId), baseConfig),
       favorite: pack.duplicatePackId ? false : Boolean(favoriteMap[pack.favoriteKey]),
-      favoriteDisabled: Boolean(pack.duplicatePackId),
+      favoriteDisabled: Boolean(pack.favoriteDisabled || pack.duplicatePackId),
       weekCapability: getWeekCapability(pack.weekId),
     })),
     preferences: publicLibraryPreferences(libraryPreferences),
@@ -1543,7 +1501,6 @@ async function stateFromContext(context) {
           packKey: scoped.scope.packKey,
           playerKey: scoped.scope.playerKey,
           scopedQueueRoot: scoped.scope.scopedQueueRoot,
-          stagingPendingDir: config.stagingEventsPendingDirAbs || null,
         }
       : null,
     selection: {
@@ -1671,6 +1628,7 @@ function applyCompetitionAuthorityState(state) {
     game: state.game ? {
       ...state.game,
       publishedPackId: activeRevision.publishedPackId,
+      requiresCleanInstall: activeRevision.requiresCleanInstall,
       revisionManaged: activeRevision.revisionManaged,
       revisionStatus: activeRevision.revisionStatus,
       weekCapability,
@@ -2066,8 +2024,9 @@ function getGameState(config, activePack) {
 
   const rom = config.pack.rom || activePack.rom || null;
   const metadata = config.pack?.metadata || null;
-  const manual = resolvePackManual(config.pack);
-  const ranking = resolvePackRanking({
+  const blocked = config.pack.errorCode ? { available: false, reason: config.packErrors?.[0] } : null;
+  const manual = blocked || resolvePackManual(config.pack);
+  const ranking = blocked || resolvePackRanking({
     ...(config.pack || {}),
     webBaseUrl: config.hslOrigin || config.webBaseUrl,
     weekId: config.pack?.weekId || config.defaultWeekId,
@@ -2081,6 +2040,8 @@ function getGameState(config, activePack) {
     assets: metadata?.assets || {},
     developer: metadata?.developer || null,
     displayName: metadata?.title || activePack.title,
+    requiresCleanInstall: activePack.requiresCleanInstall,
+    errorCode: config.pack.errorCode || null,
     duplicateGroup: config.pack?.duplicateGroup || null,
     duplicatePaths: config.pack?.duplicatePaths || [],
     errors: [...new Set(errors)],
@@ -2166,7 +2127,7 @@ async function openPackContent(target, options = {}) {
 async function openPackManual(options = {}) {
   await ensureRememberedPackLoaded();
   const config = options.config || getEffectiveConfig();
-  const target = resolvePackManual(config.pack);
+  const target = config.pack?.errorCode ? { available: false, reason: config.packErrors[0] } : resolvePackManual(config.pack);
   const result = await openPackContent(target, {
     ...options,
     externalLine: "Manual abierto en el navegador.",
@@ -2186,7 +2147,7 @@ async function openPackRanking(options = {}) {
   await ensureRememberedPackLoaded();
   const config = options.config || getEffectiveConfig();
   const hslOrigin = config.hslOrigin || config.webBaseUrl;
-  const target = resolvePackRanking({ ...(config.pack || {}), webBaseUrl: hslOrigin }, hslOrigin);
+  const target = config.pack?.errorCode ? { available: false, reason: config.packErrors[0] } : resolvePackRanking({ ...(config.pack || {}), webBaseUrl: hslOrigin }, hslOrigin);
   const result = await openPackContent(target, {
     ...options,
     externalLine: "Ranking abierto en High Score League.",
@@ -2201,7 +2162,6 @@ async function openPackRanking(options = {}) {
 }
 
 function getBridgeState(config, activePack = null) {
-  const hasExternalMame = Boolean(config.mame?.executablePath && config.mame?.workingDir);
   const packOpened = config.configSource === "pack abierto";
   const duplicateGroup = config.configSource === "pack duplicado";
   const packIssue = config.configSource === "pack con errores";
@@ -2211,8 +2171,6 @@ function getBridgeState(config, activePack = null) {
       ? "duplicate-group"
       : packIssue
         ? "pack-issue"
-    : config.configExists && !config.packLoaded && hasExternalMame
-    ? "dev-bridge"
     : config.packLoaded
       ? "pack"
       : "defaults";
@@ -2221,9 +2179,7 @@ function getBridgeState(config, activePack = null) {
     activePackName: config.pack?.packId || config.pack?.gameId || null,
     activeInstanceKey: activePack?.instanceKey || null,
     configSource: config.configSource,
-    contractStatus: config.pack?.contractStatus || null,
-    deprecated: Boolean(config.pack?.deprecated),
-    devBridge: mode === "dev-bridge",
+    errorCode: config.pack?.errorCode || null,
     mode,
     packOpened,
     duplicateGroup,
@@ -2234,12 +2190,12 @@ function getBridgeState(config, activePack = null) {
     packMetadataWarnings: config.pack?.metadataWarnings || [],
     packPath: config.packPath,
     packRoot: config.packRoot || null,
-    pluginName: config.mame?.pluginName || "hsl-score",
+    pluginName: config.pack?.contract?.capture?.pluginName || null,
     scopedQueue: config.eventsSource === "scoped-user-pack",
     sharedMameRuntimeAvailable: Boolean(config.sharedMameRuntime?.available),
     sharedMameRuntimeConfigured: Boolean(config.sharedMameRuntime?.configured),
     webBaseUrl: config.webBaseUrl || null,
-    workingDir: config.mame?.workingDir || null,
+    workingDir: config.sharedMameRuntime?.runtimeRoot || null,
   };
 }
 
@@ -2248,9 +2204,6 @@ function getEmptyBridgeState(library) {
     activeInstanceKey: null,
     activePackName: null,
     configSource: null,
-    contractStatus: null,
-    deprecated: false,
-    devBridge: false,
     duplicateGroup: false,
     mode: library.status === "missing" || library.status === "inaccessible"
       ? "library-unavailable"
@@ -2590,30 +2543,21 @@ async function playCompetitionActionReserved(options = {}) {
     };
   }
 
-  const isPackV2 = baseConfig.pack?.packVersion === 2 || baseConfig.pack?.contract?.version === 2;
-  let launchConfig = baseConfig;
-  let stagingPendingDir = baseConfig.eventsPendingDirAbs;
-  let snapshot = await listPendingFileSnapshot(stagingPendingDir);
-  let preparedRun = null;
-
-  if (isPackV2) {
-    try {
-      preparedRun = await prepareV2CompetitionRun(baseConfig, scoped.scope, {
-        developerOverride: developerCompetitionOverrideEnabled,
-      });
-      launchConfig = preparedRun.config;
-    } catch (error) {
-      return {
-        action: "play-competition",
-        lines: [normalizeMessage(error)],
-        ok: false,
-        summary: "No se pudo preparar la captura competitiva.",
-        state: await readState({ connected: true }),
-      };
-    }
+  let preparedRun;
+  try {
+    preparedRun = await prepareV2CompetitionRun(baseConfig, scoped.scope, {
+      developerOverride: developerCompetitionOverrideEnabled,
+    });
+  } catch (error) {
+    return {
+      action: "play-competition",
+      lines: [normalizeMessage(error)],
+      ok: false,
+      summary: "No se pudo preparar la captura competitiva.",
+      state: await readState({ connected: true }),
+    };
   }
-
-  const startedAtMs = Date.now();
+  const launchConfig = preparedRun.config;
   let mameSpawned = false;
   const mameLifecycle = combineMameLifecycles([
     createMameUpdateBlockLifecycle(),
@@ -2632,48 +2576,29 @@ async function playCompetitionActionReserved(options = {}) {
       },
     },
   ]);
-  let captured;
-  captured = await captureConsoleAsync(() => (
-    isPackV2
-      ? options.launchMameDetailedImpl
-        ? options.launchMameDetailedImpl(launchConfig, launchConfig.pack.rom, "competition", undefined, mameLifecycle)
-        : launchMameDetailed(launchConfig, launchConfig.pack.rom, "competition", undefined, mameLifecycle)
-      : options.launchMameImpl
-        ? options.launchMameImpl(launchConfig, baseConfig.pack.rom, "competition", undefined, mameLifecycle)
-        : launchMame(launchConfig, baseConfig.pack.rom, "competition", undefined, mameLifecycle)
+  const captured = await captureConsoleAsync(() => (
+    (options.launchMameDetailedImpl || launchMameDetailed)(launchConfig, launchConfig.pack.rom, "competition", undefined, mameLifecycle)
   ));
   requestPlayTimeSync("mame-close", { ensureFollowUp: mameSpawned }).catch(() => {});
   const exitCode = Number.isInteger(captured.result) ? captured.result : captured.result?.exitCode ?? captured.exitCode;
   const mameOutputLines = summarizeMameOutput(captured.result);
-  const adoption = isPackV2
-      ? await (options.finalizeCompetitionRunImpl || finalizeCompetitionRun)(preparedRun, {
-        scopedQueueRoot: scoped.scope.scopedQueueRoot,
-        scopedPendingDir: scoped.config.eventsPendingDirAbs,
-        scopedRejectedDir: scoped.config.eventsRejectedDirAbs,
-      }, { exitCode })
-    : await adoptNewStagingEvents(
-        stagingPendingDir,
-        scoped.config.eventsPendingDirAbs,
-        snapshot,
-        startedAtMs
-      );
-  if (isPackV2) {
-    scoreCaptureConvergenceDiagnostics = {
-      ...scoreCaptureConvergenceDiagnostics,
-      activeRun: null,
-      closed: true,
-      closeAdopted: adoption.adopted.length,
-      lastRun: preparedRun.runId,
-      liveAdopted: 0,
-      localRejected: adoption.rejected.length,
-      submitRequests: adoption.adopted.length > 0 ? 1 : 0,
-      watching: false,
-    };
-  }
+  const adoption = await (options.finalizeCompetitionRunImpl || finalizeCompetitionRun)(preparedRun, {
+    scopedQueueRoot: scoped.scope.scopedQueueRoot,
+    scopedPendingDir: scoped.config.eventsPendingDirAbs,
+    scopedRejectedDir: scoped.config.eventsRejectedDirAbs,
+  }, { exitCode });
+  scoreCaptureConvergenceDiagnostics = {
+    ...scoreCaptureConvergenceDiagnostics,
+    activeRun: null,
+    closed: true,
+    closeAdopted: adoption.adopted.length,
+    lastRun: preparedRun.runId,
+    liveAdopted: 0,
+    localRejected: adoption.rejected.length,
+    submitRequests: adoption.adopted.length > 0 ? 1 : 0,
+    watching: false,
+  };
   notifyScoreAdopted(options, adoption, "close");
-  const legacyLine = !isPackV2 && snapshot.size > 0
-    ? `Hay ${snapshot.size} capturas antiguas sin asignar en staging; no se importaron automaticamente.`
-    : null;
   const savedLocallyLine = adoption.adopted.length > 0 && (membership.status === "unknown" || membership.status === "error")
     ? "Puntuacion guardada localmente. Se sincronizara cuando pueda comprobarse la temporada."
     : null;
@@ -2699,7 +2624,6 @@ async function playCompetitionActionReserved(options = {}) {
         ? [`${adoption.rejected.length} captura(s) rechazada(s) localmente por integridad competitiva; no se enviaran.`]
         : []),
       ...(savedLocallyLine ? [savedLocallyLine] : []),
-      ...(legacyLine ? [legacyLine] : []),
     ],
     mameSpawned,
     ok: exitCode === 0,
@@ -2864,34 +2788,6 @@ async function restoreFailedSubmission(filename) {
       state: await getLauncherState(),
     };
   }
-}
-
-/**
- * @deprecated Temporary dev-bridge action for packVersion 1. The player-facing
- * replacement is automatic isolated plugin/adapter preparation for v2.
- */
-async function syncPlugin() {
-  await ensureRememberedPackLoaded();
-  const config = getEffectiveConfig();
-
-  if (config.configSource === "pack abierto") {
-    return {
-      action: "sync-plugin",
-      lines: ["Sync plugin está disponible solo para el modo desarrollo puente."],
-      ok: false,
-      summary: "Sync plugin está disponible solo para desarrollo.",
-      state: await getLauncherState(),
-    };
-  }
-
-  return withFreshState("sync-plugin", async (config) => {
-    const result = await syncPluginToPack(config);
-    printSyncPluginResult(result);
-    return {
-      copiedCount: result.copied.length,
-      targetDir: result.targetDir,
-    };
-  });
 }
 
 function toLoginLauncherResponse(result, state) {
@@ -3097,11 +2993,15 @@ async function activatePackDirectory(packDir, options = {}) {
       ok: false,
       summary: result.code === "missing_pack_json"
         ? "No encuentro pack.json en esta carpeta. Elige la carpeta raiz del pack o crea un pack.json a partir del ejemplo de desarrollo."
-        : "El pack no parece valido para High Score League.",
+        : result.errors[0] || "El pack no parece válido para High Score League.",
       state: options.includeState === false ? null : await getLauncherState(stateOptionsForAction(options)),
     };
   }
 
+  if (isRevisionManagedPack(result.pack)) {
+    const verified = await verifyCompetitionManifest(result.pack).catch(() => null);
+    result.pack.verifiedManifestSha256 = verified?.manifestSha256 || null;
+  }
   activeOpenedPack = {
     openedAt: new Date().toISOString(),
     pack: result.pack,
@@ -3338,6 +3238,10 @@ async function importPackFromFolderForGui(folderPath, options = {}) {
 
 const PACK_DEEP_LINK_PRODUCT_COPY = Object.freeze({
   "already-current": "Este pack ya está actualizado.",
+  "revision-unknown": "No se ha podido confirmar la revisión publicada. Vuelve a intentarlo más tarde.",
+  "clean-install-required": "Esta copia no admite actualización automática. Instala la revisión publicada en una biblioteca nueva o vacía. Se conservará la instalación anterior.",
+  "unsupported-pack-version": "Formato de pack incompatible. Instala un pack de formato 2. Tus archivos se conservan.",
+  "verification-pending": "Pack instalado sin verificar. Vuelve a abrir el enlace oficial para verificarlo antes de competir.",
   cancelled: "La importación del pack se ha cancelado.",
   "download-integrity-failed": "No se pudo verificar el pack descargado. No se ha instalado nada.",
   imported: "El pack se ha añadido a tu biblioteca.",
@@ -3349,7 +3253,7 @@ const PACK_DEEP_LINK_PRODUCT_COPY = Object.freeze({
   "pack-unavailable": "Este pack no está disponible para importar ahora.",
   "remote-error": "No se pudo preparar este pack para importarlo ahora.",
   "requires-login": "Inicia sesión en el launcher para importar este pack.",
-  "revision-conflict": "Hay varias revisiones locales de esta familia. Revísalas antes de actualizar.",
+  "revision-conflict": "Hay copias en conflicto, un recibo incompatible o una actualización pendiente. Conserva los archivos y revisa la biblioteca.",
   "target-not-current": "Hay una versión más reciente disponible.",
   "unexpected-pack-id": "El archivo recibido no corresponde al pack solicitado. No se ha instalado nada.",
   updated: "El pack se ha actualizado.",
@@ -3363,7 +3267,7 @@ async function inspectPackDeepLinkLocalState(packId, options = {}) {
   const config = options.config || loadRuntimeConfig();
   const library = await librarySnapshotAuthority.refresh(config);
   const packs = library.packs.filter((pack) => pack.packId && pack.weekId && pack.gameId);
-  const exact = packs.filter((pack) => pack.packId === packId);
+  const exact = library.packs.filter((pack) => pack.packId === packId);
   const candidateWeekIds = [...new Set(packs.map((pack) => pack.weekId))];
   const exactFamilies = exact.flatMap((target) => packs.filter((pack) => (
     pack.weekId === target.weekId && pack.gameId === target.gameId && pack.packId !== target.packId
@@ -3371,22 +3275,27 @@ async function inspectPackDeepLinkLocalState(packId, options = {}) {
   if (exact.length > 1 || exactFamilies.length > 0) {
     return { candidateWeekIds, libraryReady: library.directory?.available === true, packId, status: "revision-conflict" };
   }
+  async function inspectCandidate(pack) {
+    if (pack.errorCode === "unsupported_pack_version") return "unsupported-pack-version";
+    if (pack.revisionConflict || pack.duplicatePackId) {
+      return "revision-conflict";
+    }
+    const revision = deriveLibraryPackRevision(pack, getWeekCapability(pack.weekId), config);
+    if (revision.revisionConflict) return "revision-conflict";
+    if (revision.requiresCleanInstall || pack.status === "error") return "clean-install-required";
+    if (revision.revisionStatus === "unknown") return "revision-unknown";
+    if (revision.revisionStatus === "outdated") {
+      return revision.publishedPackId === packId ? "update-available" : "target-not-current";
+    }
+    return revision.revisionStatus === "current" ? "already-current" : "current-unverified";
+  }
   if (exact.length === 1) {
     const target = exact[0];
-    const capability = getWeekCapability(target.weekId);
-    if (Object.hasOwn(capability || {}, "publishedPackId")
-        && capability.publishedPackId
-        && capability.publishedPackId !== packId) {
-      return { candidateWeekIds, libraryReady: true, packId, status: "target-not-current", targetPackId: capability.publishedPackId };
-    }
+    const status = await inspectCandidate(target);
     return {
-      candidateWeekIds,
-      exactPack: target,
-      libraryReady: library.directory?.available === true,
-      packId,
-      status: deriveLibraryPackRevision(target, capability, config).revisionStatus === "current"
-        ? "already-current"
-        : "current-unverified",
+      candidateWeekIds, exactPack: target, libraryReady: library.directory?.available === true,
+      packId, status,
+      ...(status === "target-not-current" ? { targetPackId: getWeekCapability(target.weekId).publishedPackId } : {}),
     };
   }
   const oldCandidates = packs.filter((pack) => getWeekCapability(pack.weekId)?.publishedPackId === packId);
@@ -3406,7 +3315,7 @@ async function inspectPackDeepLinkLocalState(packId, options = {}) {
       libraryReady: library.directory?.available === true,
       oldPack,
       packId,
-      status: "update-available",
+      status: await inspectCandidate(oldPack),
       title: oldPack.title,
     };
   }
@@ -3435,7 +3344,7 @@ async function packDeepLinkProductResponse(status, options = {}) {
 async function importPackFromDeepLinkForGui(packId, options = {}) {
   const config = options.config || loadRuntimeConfig();
   const local = await inspectPackDeepLinkLocalState(packId, { config });
-  if (["already-current", "revision-conflict", "target-not-current"].includes(local.status)) {
+  if (["already-current", "revision-conflict", "target-not-current", "revision-unknown", "clean-install-required", "unsupported-pack-version"].includes(local.status)) {
     return packDeepLinkProductResponse(local.status, { ...options, config });
   }
   if (!local.libraryReady) return packDeepLinkProductResponse("library-unavailable", { ...options, config });
@@ -3475,38 +3384,36 @@ async function importPackFromDeepLinkForGui(packId, options = {}) {
           tempBaseDir: options.tempBaseDir,
           timeoutMs: options.descriptorTimeoutMs,
         });
+        await librarySnapshotAuthority.refresh(config);
         return packDeepLinkProductResponse(result.status, { ...options, config });
       }
       const result = await executeRemotePackImport({
-      config,
-      downloadTimeoutMs: options.downloadTimeoutMs,
-      fetchImpl,
-      hslOrigin: config.hslOrigin,
-      importZip: (zipPath, importOptions) => importPackFromZipForGui(zipPath, {
         config,
-        importOptions,
-        skipOperationGuard: true,
-      }),
-      maxPackBytes: options.maxPackBytes,
-      nowMs: options.nowMs,
-      onPhase: options.onPhase,
-      packId,
-      resolveSession: ({ force }) => (options.resolveSessionResultImpl || resolveCanonicalSessionResult)(config, {
-        connected: true,
-        force,
-      }),
-      signal: combined.signal,
-      tempBaseDir: options.tempBaseDir,
-      timeoutMs: options.descriptorTimeoutMs,
-    });
-    const status = result.status === "already-installed" && local.status === "current-unverified"
-      ? "verified"
-      : PACK_DEEP_LINK_PRODUCT_COPY[result.status] ? result.status : "remote-error";
-    return packDeepLinkProductResponse(status, {
-      ...options,
-      config,
-      state: result.importResult?.state,
-    });
+        downloadTimeoutMs: options.downloadTimeoutMs,
+        fetchImpl,
+        hslOrigin: config.hslOrigin,
+        importZip: (zipPath, importOptions) => importPackZip(zipPath, config, importOptions),
+        maxPackBytes: options.maxPackBytes,
+        nowMs: options.nowMs,
+        onPhase: options.onPhase,
+        packId,
+        resolveSession: ({ force }) => (options.resolveSessionResultImpl || resolveCanonicalSessionResult)(config, {
+          connected: true,
+          force,
+        }),
+        signal: combined.signal,
+        tempBaseDir: options.tempBaseDir,
+        timeoutMs: options.descriptorTimeoutMs,
+      });
+      const status = result.status === "already-installed" && local.status === "current-unverified" && result.provenance?.receipt
+        ? "verified"
+        : PACK_DEEP_LINK_PRODUCT_COPY[result.status] ? result.status : "remote-error";
+      if (status === "imported") {
+        const activation = await activateImportedPack(result.importResult, config, options);
+        return packDeepLinkProductResponse(status, { ...options, config, state: activation.state });
+      }
+      if (status === "verification-pending") await librarySnapshotAuthority.refresh(config);
+      return packDeepLinkProductResponse(status, { ...options, config });
     });
   } catch (error) {
     if (error?.code === "pack_operation_busy") {
@@ -3533,9 +3440,11 @@ async function completePackUpdateBookkeeping(config, journal) {
 
 async function recoverPackUpdatesForGui(options = {}) {
   const config = options.config || loadRuntimeConfig();
-  return recoverPackUpdates(config, {
+  const results = await recoverPackUpdates(config, {
     onBookkeeping: (journal) => completePackUpdateBookkeeping(config, journal),
   });
+  if (results.length) await librarySnapshotAuthority.refresh(config);
+  return results;
 }
 
 async function chooseSharedMameRuntimeFromGui(mameExecutablePath, options = {}) {
@@ -3809,8 +3718,10 @@ async function activateLibraryPack(packId, options = {}) {
   let rememberWarning = null;
 
   try {
-    await writeLibrarySelection(config, library.directory.path, pack);
-    await writeLastOpenedPack(config, pack.packDir);
+    if (!activeLibraryIssue) {
+      await writeLibrarySelection(config, library.directory.path, pack);
+      await writeLastOpenedPack(config, pack.packDir);
+    }
   } catch (error) {
     rememberWarning = `No se pudo recordar la selección: ${normalizeMessage(error)}`;
   }
@@ -3830,7 +3741,7 @@ async function activateLibraryPack(packId, options = {}) {
       packId: pack.packId || null,
       packRoot: pack.packDir,
     },
-    summary: hasIssues ? "Pack con errores seleccionado." : "Pack activado desde biblioteca.",
+    summary: hasIssues ? pack.errors?.[0] || "Pack con errores seleccionado." : "Pack activado desde biblioteca.",
     state: options.includeState === false ? null : await getLauncherState({
       ...stateOptionsForAction(options, config),
       deferRemoteMembership: options.deferRemoteMembership === true,
@@ -3839,7 +3750,6 @@ async function activateLibraryPack(packId, options = {}) {
 }
 
 module.exports = {
-  adoptNewStagingEvents,
   applyCompetitionAuthorityState,
   activateLibraryPack,
   activatePackDirectory,
@@ -3879,7 +3789,6 @@ module.exports = {
   invalidateInteractiveRemoteOperations,
   cancelPendingAutoSubmit,
   loginWithPassword,
-  listPendingFileSnapshot,
   logoutSession,
   migrateRememberedSessionsForGui,
   notifyScoreAdopted,
@@ -3921,7 +3830,6 @@ module.exports = {
   setLibraryPreferencesFromGui,
   summarizeDiagnoseReport,
   switchKnownAccountFromGui,
-  syncPlugin,
   toggleLibraryFavoriteFromGui,
   toLoginLauncherResponse,
 };

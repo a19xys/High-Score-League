@@ -8,6 +8,7 @@ const yauzl = require("yauzl");
 const { getDirectoryKey, readPackDirectory } = require("./pack-directory");
 const { loadPackFromDir } = require("./pack");
 const { isUnsafePackRelativePath } = require("./pack-contract");
+const { isRevisionManagedPack } = require("./pack-revision-status");
 const { verifyCompetitionManifest } = require("./competition-manifest");
 
 const IMPORT_TEMP_PREFIX = ".hsl-import-";
@@ -546,14 +547,6 @@ async function validateTemporaryPackInstall(packDir, options = {}) {
     "pack.json no es JSON valido.",
   );
 
-  if (await pathExists(path.join(packDir, "metadata.json"))) {
-    await readRequiredJson(
-      path.join(packDir, "metadata.json"),
-      "invalid_metadata_json",
-      "metadata.json no es JSON valido.",
-    );
-  }
-
   let result;
 
   try {
@@ -568,12 +561,16 @@ async function validateTemporaryPackInstall(packDir, options = {}) {
 
   const pack = result.pack;
 
-  if (pack?.packVersion !== 2) {
-    throw importError("unsupported_pack_version", "Este pack no es compatible con esta version del launcher.");
+  if (result.code === "unsupported_pack_version") {
+    throw importError(result.code, result.errors[0], result.errors);
   }
 
   if (result.errors.length > 0) {
     throw importError("invalid_pack", "El pack no parece valido para High Score League.", result.errors);
+  }
+
+  if (await pathExists(path.join(packDir, "metadata.json"))) {
+    await readRequiredJson(path.join(packDir, "metadata.json"), "invalid_metadata_json", "metadata.json no es JSON valido.");
   }
 
   if (options.expectedPackId !== undefined && pack?.packId !== options.expectedPackId) {
@@ -789,6 +786,16 @@ async function inspectImportSource(sourcePath, config, options = {}) {
   throw importError("invalid_source", "La ruta elegida no es un ZIP ni una carpeta de pack valida.");
 }
 
+async function verifyOfficialManifest(pack) {
+  if (isRevisionManagedPack(pack)) {
+    try { return await verifyCompetitionManifest(pack); }
+    catch (error) {
+      throw importError("invalid_official_manifest", "El manifiesto del pack oficial no es válido.", [error.code || "invalid_manifest"]);
+    }
+  }
+  throw importError("invalid_official_manifest", "El pack oficial no incluye el perfil competitivo requerido.");
+}
+
 async function importPackFromZip(zipPath, config, options = {}) {
   const sourcePath = path.resolve(zipPath);
   const packDirectoryPath = await resolveConfiguredPackDirectory(config);
@@ -800,6 +807,7 @@ async function importPackFromZip(zipPath, config, options = {}) {
     tempDir = await createTemporaryInstallDir(packDirectoryPath);
     await extractZipRootToDirectory(sourcePath, tempDir, zipRoot, options);
     const validated = await validateTemporaryPackInstall(tempDir, options);
+    const manifest = options.requireOfficialManifest ? await verifyOfficialManifest(validated.pack) : null;
     const finalized = await finalizeImport(tempDir, packDirectoryPath, validated.pack, sourcePath);
     tempDir = null;
 
@@ -807,6 +815,7 @@ async function importPackFromZip(zipPath, config, options = {}) {
       alreadyInstalled: false,
       imported: true,
       kind: "zip",
+      competitionManifestSha256: manifest?.manifestSha256 || null,
       limits: inspection.limits,
       ok: true,
       pack: finalized.pack,
@@ -886,7 +895,7 @@ async function inspectPackZipForProvenance(zipPath, config, options = {}) {
     tempDir = await createTemporaryInstallDir(packDirectoryPath);
     await extractZipRootToDirectory(sourcePath, tempDir, zipRoot, options);
     const validated = await validateTemporaryPackInstall(tempDir, options);
-    const manifest = await verifyCompetitionManifest(validated.pack);
+    const manifest = await verifyOfficialManifest(validated.pack);
     return {
       competitionManifestSha256: manifest.manifestSha256,
       packId: validated.pack.packId,
@@ -907,7 +916,7 @@ async function stagePackZipForUpdate(zipPath, stagingDir, options = {}) {
   try {
     await extractZipRootToDirectory(sourcePath, resolvedStagingDir, zipRoot, options);
     const validated = await validateTemporaryPackInstall(resolvedStagingDir, options);
-    const manifest = await verifyCompetitionManifest(validated.pack);
+    const manifest = await verifyOfficialManifest(validated.pack);
     return {
       limits: inspection.limits,
       manifest,

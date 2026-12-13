@@ -6,7 +6,6 @@ const { markFailed, markSent, restoreToPending } = require("./file-queue");
 const { launchMame } = require("./mame-launcher");
 const { printHelp } = require("./output");
 const { configureCliSessionProtection } = require("./platform-session-protection");
-const { syncPluginCommand } = require("./dev-sync-plugin");
 const { submitAll, submitOne } = require("./submission-service");
 
 async function runCli(argv = process.argv) {
@@ -72,16 +71,6 @@ async function runCli(argv = process.argv) {
 
   if (command === "diagnose") {
     await diagnose(config);
-    return;
-  }
-
-  if (command === "sync-plugin") {
-    await syncPluginCommand(config, { dryRun: argv.includes("--dry-run") });
-    return;
-  }
-
-  if (command === "play") {
-    process.exitCode = await launchMame(config, argv[3], "competition");
     return;
   }
 

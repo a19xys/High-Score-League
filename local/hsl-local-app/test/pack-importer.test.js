@@ -309,7 +309,15 @@ test("rechaza packVersion distinto de 2", async () => {
     });
     await createZipFromDir(sourcePack, zipPath);
 
-    await assert.rejects(importPackFromZip(zipPath, config(dir)), /compatible/);
+    const bytes = await fsp.readFile(path.join(sourcePack, "pack.json"));
+    const rejected = { code: "unsupported_pack_version" };
+    await assert.rejects(importPackFromZip(zipPath, config(dir)), rejected);
+    await assert.rejects(importPackFromFolder(sourcePack, config(dir)), rejected);
+    assert.deepEqual(await fsp.readdir(libraryRoot), []);
+    const installed = path.join(libraryRoot, "incompatible");
+    await fsp.cp(sourcePack, installed, { recursive: true });
+    await assert.rejects(importPackFromFolder(installed, config(dir)), rejected);
+    assert.deepEqual(await fsp.readFile(path.join(installed, "pack.json")), bytes);
     assert.deepEqual(await tempNames(libraryRoot), []);
   });
 });

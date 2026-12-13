@@ -51,7 +51,6 @@ export function renderDevTools(state) {
   const data = state.data;
   const developerToolsEnabled = data?.developerToolsEnabled === true;
   const disabled = state.busy ? "disabled" : "";
-  const syncDisabled = state.busy || !data?.bridge?.devBridge ? "disabled" : "";
   const metadataWarnings = data?.bridge?.packMetadataWarnings || data?.game?.metadataWarnings || [];
   const metadataLabel = metadataWarnings.length > 0
     ? metadataWarnings.join(" | ")
@@ -75,9 +74,7 @@ export function renderDevTools(state) {
   ].filter(Boolean);
   const modeLabel = data?.bridge?.packOpened
     ? "pack abierto"
-    : data?.bridge?.devBridge
-      ? "modo desarrollo puente"
-      : data?.bridge?.mode || "desconocido";
+    : data?.bridge?.mode || "desconocido";
   const remoteAvailable = deriveRemoteAvailability(state.connectivity).available;
   const supportingActions = deriveSupportingActions(state);
   const devActions = Object.fromEntries(Object.entries(supportingActions).map(([key, model]) => [key, {
@@ -148,10 +145,6 @@ export function renderDevTools(state) {
           Abrir temporada
           <small>Web</small>
         </button>
-        <button class="tool-button" type="button" data-action="sync-plugin" ${syncDisabled}>
-          Sincronizar plugin
-          <small>Legacy / deprecated</small>
-        </button>
         ${forceAccountSync}
         ${forceRankingRefresh}
         <button class="tool-button" type="button" data-action="logout" ${disabled}>
@@ -217,8 +210,6 @@ export function renderDevTools(state) {
             <dd>${escapeHtml(data?.scope?.scopedQueueRoot || "sin scope activo")}</dd>
           </div>
           <div>
-            <dt>Staging plugin</dt>
-            <dd>${escapeHtml(data?.scope?.stagingPendingDir || "sin staging activo")}</dd>
           </div>
           <div>
             <dt>Sesión</dt>

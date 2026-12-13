@@ -1,5 +1,7 @@
 # LOCAL-PACK-IMPORT-MVP-1
 
+> El importador acepta solo `packVersion: 2`. La importación manual no emite recibos. En el flujo oficial se comprueba el manifiesto en el temporal y se contrasta con el destino antes de guardar el recibo. Véase [el contrato de instalación](pack-contract-v1-retirement-1.md).
+
 Importacion local segura de packs desde ZIP o carpeta para el launcher local.
 
 ## Regla de producto

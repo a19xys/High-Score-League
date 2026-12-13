@@ -31,7 +31,8 @@ function assertPresentation(cards, label) {
       assert.equal(card.objectFit, "contain", `${label} ${card.instanceKey}`);
       assert.notEqual(card.filter, "none", `${label} ${card.instanceKey}`);
       for (const inset of Object.values(card.padding)) {
-        assert.ok(inset / card.mediaRect.width >= 0.08 && inset / card.mediaRect.width <= 0.12,
+        // Transparent art uses 4% of its containing block. Only unclassified images use 10%.
+        assert.ok(Math.abs(inset - card.mediaRect.width * 0.04) < 0.5,
           `${label} ${card.instanceKey}: ${JSON.stringify(card.padding)}`);
       }
     } else {
@@ -84,6 +85,7 @@ test("BrowserWindow classifies real file artwork once and preserves alpha-aware 
   assert.deepEqual(result.iconsDark.cards.map(({ presentation }) => presentation),
     result.iconsLight.cards.map(({ presentation }) => presentation));
 
+  assert.equal(result.selection.target, "instance-1");
   assert.equal(result.selection.scrollerSame, true);
   assert.equal(result.selection.cardsSame, true);
   assert.equal(result.selection.imagesSame, true);

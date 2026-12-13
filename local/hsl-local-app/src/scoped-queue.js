@@ -48,7 +48,7 @@ function getPackIdentity(config = {}) {
 
   return {
     gameId,
-    packDir: pack.packRoot || config.packRoot || config.mame?.workingDir || null,
+    packDir: pack.packRoot || config.packRoot || null,
     packId: pack.packId || null,
     rom,
     webBaseUrl: pack.webBaseUrl || config.webBaseUrl || null,
@@ -214,13 +214,6 @@ function applyScopedQueue(config, scope) {
     return config;
   }
 
-  const isPluginStaging =
-    config.eventQueueRole === "plugin-staging" ||
-    (Boolean(config.pack || config.mame?.workingDir) &&
-      !config.requiresSharedMameRuntime &&
-      config.pack?.packVersion !== 2 &&
-      config.pack?.contract?.version !== 2);
-
   return {
     ...config,
     eventsBaseDirAbs: scope.eventsRoot,
@@ -233,15 +226,11 @@ function applyScopedQueue(config, scope) {
     // restore), never by a writer holding an open final JSON handle.
     recentEventThresholdMs: 0,
     scopedQueue: scope,
-    legacyEventsBaseDirAbs: config.legacyEventsBaseDirAbs || (isPluginStaging ? null : config.eventsBaseDirAbs),
-    legacyEventsFailedDirAbs: config.legacyEventsFailedDirAbs || (isPluginStaging ? null : config.eventsFailedDirAbs),
-    legacyEventsPendingDirAbs: config.legacyEventsPendingDirAbs || (isPluginStaging ? null : config.eventsPendingDirAbs),
-    legacyEventsRejectedDirAbs: config.legacyEventsRejectedDirAbs || (isPluginStaging ? null : config.eventsRejectedDirAbs),
-    legacyEventsSentDirAbs: config.legacyEventsSentDirAbs || (isPluginStaging ? null : config.eventsSentDirAbs),
-    stagingEventsFailedDirAbs: isPluginStaging ? config.eventsFailedDirAbs : null,
-    stagingEventsPendingDirAbs: isPluginStaging ? config.eventsPendingDirAbs : null,
-    stagingEventsRejectedDirAbs: isPluginStaging ? config.eventsRejectedDirAbs : null,
-    stagingEventsSentDirAbs: isPluginStaging ? config.eventsSentDirAbs : null,
+    legacyEventsBaseDirAbs: config.legacyEventsBaseDirAbs || config.eventsBaseDirAbs,
+    legacyEventsFailedDirAbs: config.legacyEventsFailedDirAbs || config.eventsFailedDirAbs,
+    legacyEventsPendingDirAbs: config.legacyEventsPendingDirAbs || config.eventsPendingDirAbs,
+    legacyEventsRejectedDirAbs: config.legacyEventsRejectedDirAbs || config.eventsRejectedDirAbs,
+    legacyEventsSentDirAbs: config.legacyEventsSentDirAbs || config.eventsSentDirAbs,
   };
 }
 

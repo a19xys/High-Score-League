@@ -26,31 +26,6 @@ const DEFAULT_LAUNCH_ARGS = ["-skip_gameinfo"];
 const MODES = new Set(["competition", "practice"]);
 const OUTPUT_TAIL_LIMIT = 200;
 
-function isPackV2Config(config) {
-  return config?.pack?.packVersion === 2 || config?.pack?.contract?.version === 2;
-}
-
-function assertMameConfig(config) {
-  if (isPackV2Config(config)) {
-    assertSharedMameRuntimeConfig(config);
-    return;
-  }
-
-  // @deprecated Legacy bridge for packVersion 1/dev packs with MAME embedded
-  // in the pack. Keep until competition v2 and the dev bridge are migrated.
-  if (!config.mame || typeof config.mame !== "object") {
-    throw new Error("config.json debe incluir mame.executablePath y mame.workingDir");
-  }
-
-  if (typeof config.mame.executablePath !== "string" || config.mame.executablePath.trim() === "") {
-    throw new Error("config.json debe incluir mame.executablePath");
-  }
-
-  if (typeof config.mame.workingDir !== "string" || config.mame.workingDir.trim() === "") {
-    throw new Error("config.json debe incluir mame.workingDir");
-  }
-}
-
 function assertSharedMameRuntimeConfig(config) {
   const runtime = config?.sharedMameRuntime;
 
@@ -185,7 +160,12 @@ function buildPluginSearchPath(runPluginSearchDir) {
   return runPluginSearchDir;
 }
 
-function buildPackV2MameArgs(config, rom, mode) {
+function buildMameArgs(config, rom, mode) {
+  if (!MODES.has(mode)) throw new Error("Modo de MAME desconocido: " + mode);
+  if (config.pack?.packVersion !== 2 || config.pack.contract?.version !== 2 ||
+      config.pack.errors?.length || config.packErrors?.length) {
+    throw new Error(config.packErrors?.[0] || "Se requiere un pack válido de formato 2.");
+  }
   assertSharedMameRuntimeConfig(config);
 
   const launch = resolveLaunchRom(rom);
@@ -282,37 +262,6 @@ function buildPackV2MameArgs(config, rom, mode) {
   };
 }
 
-function buildMameArgs(config, rom, mode) {
-  if (!MODES.has(mode)) {
-    throw new Error(`Modo de MAME desconocido: ${mode}`);
-  }
-
-  if (isPackV2Config(config)) {
-    return buildPackV2MameArgs(config, rom, mode);
-  }
-
-  assertMameConfig(config);
-
-  const launch = resolveLaunchRom(rom);
-  const args = [launch.rom];
-
-  addDefaultLaunchArgs(args);
-
-  if (mode === "competition") {
-    args.push("-plugins", "-plugin", config.mame.pluginName || DEFAULT_PLUGIN_NAME);
-  }
-
-  return {
-    args,
-    command: config.mame.executablePath.trim(),
-    cwd: config.mame.workingDir.trim(),
-    game: launch.game,
-    mode,
-    pluginName: config.mame.pluginName || DEFAULT_PLUGIN_NAME,
-    rom: launch.rom,
-    runtime: "legacy-pack-mame",
-  };
-}
 
 function printLaunchSummary(launch) {
   console.log("");
@@ -357,7 +306,7 @@ function printLaunchSummary(launch) {
 
 function assertLaunchResources(config, launch) {
   if (!["bundled", "external/dev"].includes(launch.runtime)) {
-    return;
+    throw new Error("Runtime MAME compartido no reconocido.");
   }
 
   const romDir = config.pack?.contract?.mame?.romDir;
@@ -374,6 +323,7 @@ function assertLaunchResources(config, launch) {
   if (launch.mode === "competition") {
     const run = config.v2PluginRun;
 
+    if (!run?.launchPlan) throw new Error("Falta el plan sellado de Competición protegida.");
     if (!run?.runRoot || !fs.existsSync(run.runRoot) || !fs.statSync(run.runRoot).isDirectory()) {
       throw new Error("No encuentro el run preparado para competicion v2.");
     }
@@ -429,7 +379,7 @@ function spawnOptionsForLaunch(launch, stdio) {
 }
 
 async function secureCompetitionLifecycle(config, mode, lifecycle, options = {}) {
-  if (mode !== "competition" || !config.v2PluginRun) return { lifecycle, monitors: null, beforeSpawn: async () => {} };
+  if (mode !== "competition") return { lifecycle, monitors: null, beforeSpawn: async () => {} };
   const run = config.v2PluginRun;
   const verified = await (options.verifyRunInputsImpl || verifyRunInputs)(run, options);
   const inputMonitor = await (options.createRunInputMonitorImpl || createRunInputMonitor)(run, verified, options);
@@ -547,7 +497,6 @@ async function launchMameDetailed(config, rom, mode, spawnImpl = spawn, lifecycl
 module.exports = {
   DEFAULT_PLUGIN_NAME,
   DEFAULT_LAUNCH_ARGS,
-  assertMameConfig,
   buildMameArgs,
   buildPluginSearchPath,
   launchMameDetailed,

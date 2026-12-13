@@ -1,5 +1,7 @@
 # LOCAL-LAUNCHER-VISUAL-FOUNDATION-1
 
+> Documento histórico. Las referencias al formato de pack 1, MAME incluido, copia manual del plugin o captura antigua han quedado sustituidas por [el contrato vigente](pack-contract-v1-retirement-1.md).
+
 Limpieza inicial de la primera capa visual del launcher local.
 
 ## Objetivo

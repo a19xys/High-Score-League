@@ -27,10 +27,10 @@ function validatePackProvenanceReceipt(value, expected = {}) {
   if (typeof value.packId !== "string" || !value.packId || value.packId.length > 128 || /[\u0000-\u001f\u007f]/.test(value.packId)) {
     errors.push("El receipt de provenance tiene packId invalido.");
   }
-  if (!SHA256_PATTERN.test(value.artifactSha256 || "")) errors.push("El receipt de provenance tiene artifactSha256 invalido.");
+  if ((typeof value.artifactSha256 !== "string" || !SHA256_PATTERN.test(value.artifactSha256))) errors.push("El receipt de provenance tiene artifactSha256 invalido.");
   if (!Number.isSafeInteger(value.artifactSizeBytes) || value.artifactSizeBytes <= 0) errors.push("El receipt de provenance tiene artifactSizeBytes invalido.");
   if (value.competitionManifestSha256 !== null
-      && !SHA256_PATTERN.test(value.competitionManifestSha256 || "")) {
+      && (typeof value.competitionManifestSha256 !== "string" || !SHA256_PATTERN.test(value.competitionManifestSha256))) {
     errors.push("El receipt de provenance tiene competitionManifestSha256 invalido.");
   }
   if (typeof value.importedAt !== "string" || Number.isNaN(new Date(value.importedAt).getTime())) errors.push("El receipt de provenance tiene importedAt invalido.");
@@ -69,6 +69,10 @@ function readPackProvenanceReceipt(config, packId, expected = {}) {
 }
 
 async function writePackProvenanceReceipt(config, value, options = {}) {
+  // A nullable historical receipt is readable but cannot be issued again.
+  if ((typeof value.competitionManifestSha256 !== "string" || !SHA256_PATTERN.test(value.competitionManifestSha256))) {
+    throw new Error("Se requiere el hash del manifiesto competitivo verificado.");
+  }
   const validation = validatePackProvenanceReceipt({
     ...value,
     importedAt: value.importedAt || options.importedAt || new Date().toISOString(),
@@ -91,6 +95,9 @@ function developerOverrideProvenance(manifestSha256) {
 }
 
 function remoteVerifiedProvenance(receipt) {
+  if ((typeof receipt?.competitionManifestSha256 !== "string" || !SHA256_PATTERN.test(receipt?.competitionManifestSha256))) {
+    throw new Error("El recibo histórico no acredita un manifiesto competitivo.");
+  }
   return Object.freeze({
     artifactSha256: receipt.artifactSha256,
     artifactSizeBytes: receipt.artifactSizeBytes,

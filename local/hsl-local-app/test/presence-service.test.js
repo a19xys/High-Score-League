@@ -1,3 +1,4 @@
+const practiceConfig = require("../test-support/practice-config.cjs");
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const { EventEmitter } = require("node:events");
@@ -134,7 +135,7 @@ test("explicit logout/removal cleanup runs while the old token exists and is not
   await h.service.shutdown();
 });
 
-test("spawn/close publishes playing practice or competition and pre-spawn errors never publish playing", async () => {
+test("spawn/close publishes playing and pre-spawn errors never publish playing", async (t) => {
   for (const mode of ["practice", "competition"]) {
     const h = harness();
     await h.service.start();
@@ -152,7 +153,7 @@ test("spawn/close publishes playing practice or competition and pre-spawn errors
     console.log = () => {};
     try {
       await assert.rejects(launchMame(
-        { mame: { executablePath: "C:/MAME/mame.exe", workingDir: "C:/MAME" } },
+        practiceConfig(t),
         "invaders",
         mode,
         () => {
@@ -161,7 +162,7 @@ test("spawn/close publishes playing practice or competition and pre-spawn errors
           return child;
         },
         beforeSpawn,
-      ), /spawn failed/);
+      ), mode === "practice" ? /spawn failed/ : /competici[oó]n/i);
     } finally { console.log = originalLog; }
     assert.equal(h.calls.length, 0);
     await h.service.shutdown();

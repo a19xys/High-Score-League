@@ -26,8 +26,9 @@ async function fixture(t, label) {
   const userDataDir = path.join(root, "userData");
   const libraryRoot = path.join(root, "library");
   const packRoot = path.join(libraryRoot, "Space Invaders");
-  const mameRoot = path.join(packRoot, "mame");
+  const mameRoot = path.join(root, "runtime");
   const config = {
+    sharedMameRuntime: { available: true, configured: true, runtimeRoot: mameRoot, mameExecutablePath: path.join(mameRoot, "mame.exe"), version: "0.287" },
     appDir: root,
     clientVersion: "0.2.0-test",
     eventsBaseDirAbs: path.join(userDataDir, "events"),
@@ -41,22 +42,21 @@ async function fixture(t, label) {
     webBaseUrl: "https://offline.invalid",
   };
   await Promise.all([
-    fsp.mkdir(path.join(mameRoot, "plugins", "hsl-score"), { recursive: true }),
+    fsp.mkdir(mameRoot, { recursive: true }),
+    fsp.mkdir(path.join(packRoot, "roms"), { recursive: true }),
     fsp.mkdir(config.eventsPendingDirAbs, { recursive: true }),
     fsp.mkdir(config.eventsFailedDirAbs, { recursive: true }),
     fsp.mkdir(config.eventsSentDirAbs, { recursive: true }),
   ]);
   await fsp.writeFile(path.join(mameRoot, "mame.exe"), "fixture", "utf8");
+  await fsp.writeFile(path.join(packRoot, "roms", "invaders.zip"), "rom");
   await fsp.writeFile(path.join(packRoot, "pack.json"), JSON.stringify({
     gameId: GAME_ID,
-    mame: {
-      pluginName: "hsl-score",
-      relativeExecutablePath: "mame/mame.exe",
-      workingDir: "mame",
-    },
+    mame: { romPath: "roms" },
     packId: "space-invaders-week-1",
-    packVersion: 1,
-    plugin: { name: "hsl-score" },
+    packVersion: 2,
+    runtime: { type: "mame" },
+    capture: { mode: "plugin", adapter: "scripts/invaders.lua", pluginName: "hsl-score" },
     rom: "invaders",
     webBaseUrl: "https://offline.invalid",
     weekId: "week-1",
@@ -293,4 +293,30 @@ test("MAME vivo bloquea importaciones sin cerrarlo y una importación viva bloqu
   assert.equal(launchCalls, 0);
   releaseDescriptor();
   await remoteImport;
+});
+
+test("una ficha v1 en la biblioteca de una cuenta no crea colas ni cambia la selección recordada", async (t) => {
+  const { config } = await fixture(t, "incompatible");
+  const dir = path.join(config.appDir, "library", "Legacy");
+  await fsp.mkdir(dir);
+  const bytes = JSON.stringify({ packVersion: 1, packId: "legacy", gameId: GAME_ID, weekId: "week-1",
+    rom: "invaders", mame: { relativeExecutablePath: "mame.exe", workingDir: "." } });
+  await fsp.writeFile(path.join(dir, "pack.json"), bytes);
+  await fsp.writeFile(path.join(dir, "manual.pdf"), "hidden");
+  const state = await service.getLauncherState({ config, deferRemoteMembership: true, refreshLibrary: true });
+  const blocked = state.library.packs.find((item) => item.packId === "legacy");
+  const recent = path.join(config.userDataDir, "packs", "recent.json");
+  const saved = await fsp.readFile(recent);
+  const scopes = path.join(config.userDataDir, "players", PLAYER_KEY, "packs");
+  const before = await fsp.readdir(scopes);
+  await service.activateLibraryPack(blocked.id, { config, includeState: false });
+  const after = await service.getLauncherState({ config, deferRemoteMembership: true });
+  assert.equal(after.bridge.errorCode, "unsupported_pack_version");
+  assert.equal(after.game.manual.available, false);
+  assert.equal(after.game.ranking.available, false);
+  assert.equal(after.readiness.canPractice, false);
+  assert.equal(after.readiness.canPlayCompetition, false);
+  assert.deepEqual(await fsp.readdir(scopes), before);
+  assert.deepEqual(await fsp.readFile(recent), saved);
+  assert.equal(await fsp.readFile(path.join(dir, "pack.json"), "utf8"), bytes);
 });

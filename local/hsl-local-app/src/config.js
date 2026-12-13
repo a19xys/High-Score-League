@@ -24,7 +24,7 @@ function loadConfig(configPath = CONFIG_PATH, appDir = APP_DIR, options = {}) {
   const configExists = fs.existsSync(configPath);
   const config = configExists ? JSON.parse(fs.readFileSync(configPath, "utf8")) : {};
   const packResult = loadDefaultPack(appDir, config.packPath);
-  const pack = packResult.pack;
+  const pack = packResult.errors.length ? null : packResult.pack;
   const sessionFile = config.sessionFile || (configExists ? ".hsl-session.json" : "userData/session.json");
   const environment = options.environment || process.env;
   const productRuntime = options.productRuntime || getProductRuntime();
@@ -38,8 +38,10 @@ function loadConfig(configPath = CONFIG_PATH, appDir = APP_DIR, options = {}) {
     officialOrigin: options.officialOrigin === undefined ? OFFICIAL_HSL_ORIGIN : options.officialOrigin,
   });
   const hslOrigin = remoteConfiguration.hslOrigin;
+  // Personal executable paths are not part of the shared runtime.
+  const { mame: _unused, ...settings } = config;
   const mergedConfig = {
-    ...config,
+    ...settings,
     defaultWeekId: config.defaultWeekId || pack?.weekId,
     eventsBaseDir: config.eventsBaseDir,
     globalWebBaseUrl: hslOrigin,
@@ -73,7 +75,8 @@ function loadConfig(configPath = CONFIG_PATH, appDir = APP_DIR, options = {}) {
     pack,
     packErrors: packResult.errors,
     packPath: packResult.packPath,
-    packLoaded: packResult.loaded,
+    packLoaded: Boolean(pack),
+    packErrorCode: packResult.code || null,
     sessionFile,
     sharedMameRuntime,
     ...runtimePaths,

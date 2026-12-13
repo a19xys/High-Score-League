@@ -100,7 +100,6 @@ function weekCapability(publicState, weekId) {
 const fixturePackCount = Math.max(1, Number.parseInt(process.env.HSL_LIBRARY_PACK_COUNT || "40", 10) || 40);
 const packs = Array.from({ length: fixturePackCount }, (_, index) => ({
   cover: { url: "./assets/brand/logo-horizontal.png" },
-  deprecated: index % 10 === 1,
   favorite: index % 3 === 0,
   favoriteKey: `pack-${index}`,
   id: `pack-${index}`,

@@ -10,7 +10,7 @@ test("competition wiring keeps candidates private and finalizes only after MAME 
     launcher.indexOf("async function playCompetition(options"),
   );
 
-  const launch = competition.indexOf("launchMameDetailed(launchConfig");
+  const launch = competition.indexOf("launchMameDetailed)(launchConfig");
   const finalize = competition.indexOf("finalizeCompetitionRun)(preparedRun");
   const notify = competition.indexOf('notifyScoreAdopted(options, adoption, "close")');
   assert.ok(launch >= 0);

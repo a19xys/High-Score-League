@@ -17,18 +17,19 @@ async function withTempDir(fn) {
 
 async function createReadyFixture(root, overrides = {}) {
   const packRoot = path.join(root, "pack");
-  const mameRoot = path.join(packRoot, "mame");
-  const pluginRoot = path.join(mameRoot, "plugins", "hsl-score");
-  const eventsRoot = path.join(pluginRoot, "events");
+  const mameRoot = path.join(root, "mame");
+  const eventsRoot = path.join(root, "userData", "events");
   const scopedRoot = path.join(root, "userData", "players", "user", "packs", "pack");
 
-  await fsp.mkdir(path.join(mameRoot, "roms"), { recursive: true });
+  await fsp.mkdir(mameRoot, { recursive: true });
+  await fsp.mkdir(path.join(packRoot, "roms"), { recursive: true });
+  await fsp.writeFile(path.join(packRoot, "adapter.lua"), "return {}");
   await fsp.mkdir(path.join(eventsRoot, "pending"), { recursive: true });
   await fsp.mkdir(path.join(eventsRoot, "sent"), { recursive: true });
   await fsp.mkdir(path.join(eventsRoot, "failed"), { recursive: true });
   await fsp.mkdir(scopedRoot, { recursive: true });
   await fsp.writeFile(path.join(mameRoot, "mame.exe"), "binary", "utf8");
-  await fsp.writeFile(path.join(mameRoot, "roms", "invaders.zip"), "rom", "utf8");
+  await fsp.writeFile(path.join(packRoot, "roms", "invaders.zip"), "rom", "utf8");
   await fsp.writeFile(path.join(packRoot, "pack.json"), "{}", "utf8");
 
   return {
@@ -42,12 +43,15 @@ async function createReadyFixture(root, overrides = {}) {
       eventsFailedDirAbs: path.join(eventsRoot, "failed"),
       eventsPendingDirAbs: path.join(eventsRoot, "pending"),
       eventsSentDirAbs: path.join(eventsRoot, "sent"),
-      mame: {
-        executablePath: path.join(mameRoot, "mame.exe"),
-        pluginName: "hsl-score",
-        workingDir: mameRoot,
+      sharedMameRuntime: {
+        configured: true, available: true, runtimeRoot: mameRoot, mameExecutablePath: path.join(mameRoot, "mame.exe"), version: "0.287",
       },
       pack: {
+        packVersion: 2,
+        contract: {
+          version: 2, mame: { romDir: path.join(packRoot, "roms"), romPath: "roms" },
+          capture: { mode: "plugin", adapter: "adapter.lua", adapterPath: path.join(packRoot, "adapter.lua"), pluginName: "hsl-score" },
+        },
         gameId: "space-invaders",
         metadataLoaded: false,
         metadataWarnings: [],
@@ -92,7 +96,7 @@ async function createReadyFixture(root, overrides = {}) {
   };
 }
 
-test("pack legacy valido conserva captura y practica, pero no obtiene Competicion protegida", async () => {
+test("v2 sin integrity permite práctica, no competición protegida", async () => {
   await withTempDir(async (dir) => {
     const context = await createReadyFixture(dir);
     const result = evaluatePackReadiness(context);
@@ -116,7 +120,6 @@ test("packVersion 2 no trata userData/events como staging principal", async () =
     await fsp.writeFile(sharedMame, "binary", "utf8");
     await fsp.writeFile(path.join(romDir, "invaders.zip"), "rom", "utf8");
 
-    context.config.requiresSharedMameRuntime = true;
     context.config.eventQueueRole = "legacy-global";
     context.config.eventsBaseDirAbs = legacyEventsRoot;
     context.config.eventsPendingDirAbs = path.join(legacyEventsRoot, "pending");
@@ -127,15 +130,9 @@ test("packVersion 2 no trata userData/events como staging principal", async () =
       configured: true,
       mameExecutablePath: sharedMame,
     };
-    context.config.mame = {
-      pluginName: "hsl-score",
-      requiresSharedMameRuntime: true,
-    };
     context.config.pack = {
       ...context.config.pack,
       packVersion: 2,
-      contractStatus: "current",
-      deprecated: false,
       contract: {
         version: 2,
         runtimeType: "mame",
@@ -154,7 +151,6 @@ test("packVersion 2 no trata userData/events como staging principal", async () =
     const stagingChecks = result.checks.filter((item) => /^staging-(pending|sent|failed)$/.test(item.id));
 
     assert.deepEqual(stagingChecks, []);
-    assert.ok(result.checks.some((item) => item.id === "staging-v2-deferred" && item.level === "ok"));
     assert.equal(result.warnings.some((message) => /Staging pending no esta preparado/.test(message)), false);
     assert.equal(JSON.stringify(result).includes(path.join("userData", "events", "pending")), false);
   });
@@ -163,7 +159,7 @@ test("packVersion 2 no trata userData/events como staging principal", async () =
 test("sin mame.exe bloquea practica y competicion", async () => {
   await withTempDir(async (dir) => {
     const context = await createReadyFixture(dir);
-    await fsp.rm(context.config.mame.executablePath);
+    context.config.sharedMameRuntime.available = false;
 
     const result = evaluatePackReadiness(context);
 
@@ -174,10 +170,10 @@ test("sin mame.exe bloquea practica y competicion", async () => {
   });
 });
 
-test("sin workingDir bloquea practica", async () => {
+test("sin directorio de ROM bloquea práctica", async () => {
   await withTempDir(async (dir) => {
     const context = await createReadyFixture(dir);
-    await fsp.rm(context.config.mame.workingDir, { recursive: true, force: true });
+    context.config.pack.contract.mame.romDir = path.join(dir, "missing");
 
     const result = evaluatePackReadiness(context);
 
@@ -300,41 +296,26 @@ test("metadata warnings y failed generan warnings no bloqueantes para practica",
   });
 });
 
-test("packVersion 1 deprecated queda como warning no destructivo", async () => {
+test("un pack 1 no hereda capacidades de un runtime configurado", async () => {
   await withTempDir(async (dir) => {
     const context = await createReadyFixture(dir);
     context.config.pack.packVersion = 1;
-    context.config.pack.contractStatus = "deprecated";
-    context.config.pack.deprecated = true;
-    context.config.pack.deprecationReason = "packVersion 1 puede declarar MAME dentro del pack.";
-    context.config.pack.replacement = "packVersion 2";
-    context.config.pack.warnings = ["Este pack usa packVersion 1, un contrato legacy/deprecated."];
-
     const result = evaluatePackReadiness(context);
-
-    assert.equal(result.status, "warning");
-    assert.equal(result.canPractice, true);
-    assert.ok(result.checks.some((item) => item.id === "pack-contract" && item.level === "warning"));
+    assert.equal(result.canPractice || result.canPlayCompetition || result.canCapture || result.canSubmit, false);
   });
 });
 
 test("packVersion 2 sin runtime compartido bloquea practica", async () => {
   await withTempDir(async (dir) => {
     const context = await createReadyFixture(dir);
-    context.config.requiresSharedMameRuntime = true;
+
     context.config.sharedMameRuntime = {
       available: false,
       configured: false,
     };
-    context.config.mame = {
-      pluginName: "hsl-score",
-      requiresSharedMameRuntime: true,
-    };
     context.config.pack = {
       ...context.config.pack,
       packVersion: 2,
-      contractStatus: "current",
-      deprecated: false,
       contract: {
         version: 2,
         runtimeType: "mame",
@@ -369,21 +350,14 @@ test("packVersion 2 con runtime y romDir permite practica pero no competicion", 
     await fsp.writeFile(sharedMame, "binary", "utf8");
     await fsp.writeFile(path.join(romDir, "invaders.zip"), "rom", "utf8");
 
-    context.config.requiresSharedMameRuntime = true;
     context.config.sharedMameRuntime = {
       available: true,
       configured: true,
       mameExecutablePath: sharedMame,
     };
-    context.config.mame = {
-      pluginName: "hsl-score",
-      requiresSharedMameRuntime: true,
-    };
     context.config.pack = {
       ...context.config.pack,
       packVersion: 2,
-      contractStatus: "current",
-      deprecated: false,
       contract: {
         version: 2,
         runtimeType: "mame",
@@ -416,7 +390,7 @@ test("packVersion 2 sin ROM concreta bloquea practica y competicion", async () =
   await withTempDir(async (dir) => {
     const context = await createReadyFixture(dir);
     const sharedMame = path.join(dir, "runtime", "mame.exe");
-    const romDir = path.join(context.config.packRoot, "roms");
+    const romDir = path.join(context.config.packRoot, "empty-roms");
     const adapterPath = path.join(context.config.packRoot, "scripts", "invaders.lua");
     await fsp.mkdir(path.dirname(sharedMame), { recursive: true });
     await fsp.mkdir(romDir, { recursive: true });
@@ -424,21 +398,14 @@ test("packVersion 2 sin ROM concreta bloquea practica y competicion", async () =
     await fsp.writeFile(sharedMame, "binary", "utf8");
     await fsp.writeFile(adapterPath, "return {}", "utf8");
 
-    context.config.requiresSharedMameRuntime = true;
     context.config.sharedMameRuntime = {
       available: true,
       configured: true,
       mameExecutablePath: sharedMame,
     };
-    context.config.mame = {
-      pluginName: "hsl-score",
-      requiresSharedMameRuntime: true,
-    };
     context.config.pack = {
       ...context.config.pack,
       packVersion: 2,
-      contractStatus: "current",
-      deprecated: false,
       contract: {
         version: 2,
         runtimeType: "mame",
@@ -478,21 +445,14 @@ test("packVersion 2 con adapter valido distingue loader de Competition protegida
     await fsp.writeFile(path.join(romDir, "invaders.zip"), "rom", "utf8");
     await fsp.writeFile(adapterPath, "return {}", "utf8");
 
-    context.config.requiresSharedMameRuntime = true;
     context.config.sharedMameRuntime = {
       available: true,
       configured: true,
       mameExecutablePath: sharedMame,
     };
-    context.config.mame = {
-      pluginName: "hsl-score",
-      requiresSharedMameRuntime: true,
-    };
     context.config.pack = {
       ...context.config.pack,
       packVersion: 2,
-      contractStatus: "current",
-      deprecated: false,
       contract: {
         version: 2,
         runtimeType: "mame",
@@ -548,9 +508,10 @@ test("packVersion 2 con adapter valido distingue loader de Competition protegida
     assert.equal(result.canPractice, true);
     assert.equal(result.canCapture, true);
     assert.equal(result.canPlayCompetition, false);
-    assert.equal(result.revisionStatus, "current-unverified");
+    assert.equal(result.revisionStatus, "unknown");
+    assert.equal(result.protectedCompetitionReady, false);
     assert.ok(result.checks.some((item) => item.id === "capture-v2" && item.level === "ok"));
-    assert.ok(result.checks.some((item) => item.id === "competition-integrity-v2" && item.level === "ok"));
+    assert.ok(result.checks.some((item) => item.id === "competition-integrity-v2" && item.level === "warning"));
   });
 });
 

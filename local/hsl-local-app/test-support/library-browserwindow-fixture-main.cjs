@@ -1000,8 +1000,11 @@ async function visualInteractionPolishDiagnostic(window) {
   window.focus();
   window.webContents.focus();
   await waitForFrames(window, 2);
-  const styleFor = (selector) => window.webContents.executeJavaScript(`(() => {
+  const styleFor = (selector) => window.webContents.executeJavaScript(`(async () => {
     const element = document.querySelector(${JSON.stringify(selector)});
+    // Read stable styles rather than comparing intermediate frames of a CSS transition.
+    const transitions = element.getAnimations().filter((animation) => animation instanceof CSSTransition);
+    await Promise.allSettled(transitions.map((animation) => animation.finished));
     const rect = element.getBoundingClientRect();
     const style = getComputedStyle(element);
     return {
@@ -1037,8 +1040,15 @@ async function visualInteractionPolishDiagnostic(window) {
     window.webContents.sendInputEvent({ type: "mouseDown", button: "left", clickCount: 1, ...point });
     await waitForFrames(window, 1);
     const active = await styleFor(selector);
-    window.webContents.sendInputEvent({ type: "mouseMove", x: 2, y: 2, movementX: 2 - point.x, movementY: 2 - point.y });
-    window.webContents.sendInputEvent({ type: "mouseUp", button: "left", clickCount: 1, x: 2, y: 2 });
+    // Release off the button, but inside the dialog so the backdrop cannot dismiss it.
+    const release = await window.webContents.executeJavaScript(`(() => {
+      const dialog = document.querySelector('[data-dialog]');
+      if (!dialog) return { x: 2, y: 2 };
+      const rect = dialog.querySelector('.app-dialog__header').getBoundingClientRect();
+      return { x: Math.round(rect.left + rect.width / 2), y: Math.round(rect.top + rect.height / 2) };
+    })()`);
+    window.webContents.sendInputEvent({ type: "mouseMove", ...release, movementX: release.x - point.x, movementY: release.y - point.y });
+    window.webContents.sendInputEvent({ type: "mouseUp", button: "left", clickCount: 1, ...release });
     await waitForFrames(window, 1);
     return active;
   };
@@ -1086,6 +1096,9 @@ async function visualInteractionPolishDiagnostic(window) {
     await waitFor(window, "document.querySelector('[data-action=\"detect-library-location\"]')", 12_000);
     window.webContents.sendInputEvent({ type: "mouseMove", x: 2, y: 2 });
     const dialogSelector = '.app-dialog__button--primary';
+    // Initial focus may already be on the primary action after keyboard navigation.
+    await window.webContents.executeJavaScript("document.activeElement?.blur()");
+    await waitForFrames(window, 2);
     const dialogNormal = await styleFor(dialogSelector);
     const dialogHover = await hover(dialogSelector);
     await window.webContents.executeJavaScript(`document.querySelector(${JSON.stringify(dialogSelector)}).focus()`);
@@ -2585,8 +2598,11 @@ async function alphaAwareLibrarySmoke(window) {
     )`);
     await waitForFrames(window, 2);
   };
+  // These five assets belong to known instances, independent of the player's sort order.
+  const alphaCards = `Array.from({ length: 5 }, (_, i) =>
+    document.querySelector('.pack-card[data-instance-key="instance-' + i + '"]'))`;
   const readCards = () => window.webContents.executeJavaScript(`(() => (
-    [...document.querySelectorAll('.pack-card')].slice(0, 5).map((card) => {
+    ${alphaCards}.map((card) => {
       const image = card.querySelector('.pack-card__art');
       const media = card.querySelector('.pack-card__media');
       const imageStyle = getComputedStyle(image);
@@ -2637,7 +2653,7 @@ async function alphaAwareLibrarySmoke(window) {
 
   const selectionSetup = await window.webContents.executeJavaScript(`(() => {
     const scroller = document.querySelector('[data-render-region="library-packs"]');
-    const cards = [...scroller.querySelectorAll('.pack-card')].slice(0, 5);
+    const cards = ${alphaCards};
     scroller.scrollTop = 96;
     window.__hslAlphaSelectionRefs = {
       cards: cards.map((card) => ({
@@ -2651,7 +2667,7 @@ async function alphaAwareLibrarySmoke(window) {
     cards[1].click();
     return { scrollTop: scroller.scrollTop, target: cards[1].dataset.instanceKey };
   })()`);
-  await waitFor(window, `document.querySelector('.pack-card[data-selected="true"]')?.dataset.instanceKey === ${JSON.stringify("instance-1")}
+  await waitFor(window, `document.querySelector('.pack-card[data-selected="true"]')?.dataset.instanceKey === ${JSON.stringify(selectionSetup.target)}
     && !document.querySelector('.pack-card--pending')`);
   await waitForFrames(window, 3);
   const selection = await window.webContents.executeJavaScript(`(() => {

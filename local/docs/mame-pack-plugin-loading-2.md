@@ -1,5 +1,7 @@
 # LOCAL-MAME-PACK-PLUGIN-LOADING-2
 
+> Documento histórico. Las referencias al formato de pack 1, MAME incluido, copia manual del plugin o captura antigua han quedado sustituidas por [el contrato vigente](pack-contract-v1-retirement-1.md).
+
 Implementacion inicial de carga segura de plugin/adaptador para competicion
 `packVersion: 2` con MAME compartido.
 

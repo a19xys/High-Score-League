@@ -12,7 +12,7 @@ Sin `eventsPendingDir`, `eventsSentDir` y `eventsFailedDir` explicitos,
 userData/events/{pending,sent,failed}
 ```
 
-Ese fallback sigue siendo util para CLI, pruebas y bridge legacy, pero la GUI
+Ese fallback sigue siendo útil para CLI y pruebas, pero la GUI
 moderna ya no debe presentarlo como staging principal de un pack activo v2. El
 efecto visible era un warning enganoso:
 
@@ -31,7 +31,7 @@ Ruta historica:
 userData/events/{pending,sent,failed}
 ```
 
-Se mantiene como fallback de CLI/dev bridge y compatibilidad. No es la fuente
+Se conserva para CLI y lectura histórica. No es la fuente
 de verdad de la GUI moderna cuando hay cuenta y pack activos.
 
 ### Scoped queue moderna
@@ -49,23 +49,12 @@ Sin sesion no se inventa `playerKey`: no hay scope competitivo. Practica puede
 seguir disponible si el pack/runtime lo permiten, pero competicion y subida se
 bloquean.
 
-### Plugin staging temporal
+### Candidatos de Competition
 
-En v1/dev bridge, el plugin puede escribir en:
-
-```text
-<mame workingDir>/plugins/hsl-score/events/pending
-```
-
-Para la GUI esto es staging: despues de una partida competitiva v1 se adoptan
-solo capturas nuevas al scope actual.
-
-En `packVersion: 2`, staging competitivo se prepara por ejecucion desde
-`LOCAL-MAME-PACK-PLUGIN-LOADING-2`:
-
-```text
-userData/runtime/runs/<runId>/events/pending
-```
+Cada partida protegida dispone de un directorio aislado de ejecución.
+El finalizador comprueba integridad, identidad y evidencia antes de promover
+un candidato a la cola de la cuenta y el pack. Se conservan los JSON antiguos
+en su ubicación original. El launcher nunca los adopta por detectar un cambio.
 
 Readiness no evalua `userData/events` como si fuera staging del pack.
 
@@ -86,8 +75,6 @@ principal del pack v2.
 
 Readiness mantiene estas reglas:
 
-- v1/dev bridge: comprueba staging si las rutas configuradas representan el
-  plugin staging o bridge de desarrollo.
 - v2: comprueba runtime compartido, recursos del pack, cuenta, scope,
   membership y auto-sync; no muestra warnings de `userData/events` como
   staging.
@@ -101,7 +88,6 @@ Readiness mantiene estas reglas:
 Diagnose diferencia:
 
 - `file queue global legacy/CLI`;
-- `plugin staging temporal`;
 - `scoped queue actual`, derivada de la sesion y pack activos cuando existe;
 - `plugin staging v2 por ejecucion`, para separar el staging temporal moderno
   de la cola global legacy.
@@ -113,4 +99,4 @@ principal de readiness.
 ## Fuera de alcance
 
 No se habilita competicion v2. No se cambia payload, endpoint ingest, RLS,
-membership, auto-sync ni el plugin MAME. No se elimina compatibilidad v1.
+membership, auto-sync ni el plugin MAME. El formato de pack 1 está retirado.

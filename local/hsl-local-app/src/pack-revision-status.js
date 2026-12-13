@@ -8,9 +8,11 @@ const PACK_REVISION_STATUSES = Object.freeze({
 });
 
 function isRevisionManagedPack(pack = {}) {
-  if (pack.revisionManaged === true) return true;
-  return (pack.packVersion === 2 || pack.contract?.version === 2)
-    && pack.contract?.mame?.profiles?.competition?.integrity?.version === 1;
+  const capture = pack.contract?.capture;
+  return pack.packVersion === 2 && pack.contract?.version === 2 && !pack.errors?.length
+    && pack.contract.mame?.profiles?.competition?.integrity?.version === 1
+    && capture?.mode === "plugin" && (!capture.pluginName || capture.pluginName === "hsl-score") && Boolean(capture.adapter)
+    && capture.automatic?.version === 1 && Boolean(capture.automatic.strategy);
 }
 
 function derivePackRevisionStatus(input = {}) {
@@ -19,9 +21,9 @@ function derivePackRevisionStatus(input = {}) {
     return Object.freeze({
       publishedPackId: null,
       publishedPackKnown: false,
-      reason: "legacy-not-managed",
+      reason: "not-revision-managed",
       revisionManaged: false,
-      status: PACK_REVISION_STATUSES.CURRENT,
+      status: PACK_REVISION_STATUSES.UNKNOWN,
     });
   }
 
@@ -33,6 +35,12 @@ function derivePackRevisionStatus(input = {}) {
   const localPackId = input.localPackId || input.pack?.packId || null;
   const publishedPackId = publishedPackKnown ? capability.publishedPackId : null;
 
+  if (input.installationVerified !== true) {
+    return Object.freeze({
+      publishedPackId, publishedPackKnown, reason: "installation-unverified",
+      revisionManaged: true, status: PACK_REVISION_STATUSES.UNKNOWN,
+    });
+  }
   if (!authorityConfirmed || !publishedPackKnown || !isRemotePackId(publishedPackId)) {
     return Object.freeze({
       publishedPackId,

@@ -75,5 +75,4 @@ contextBridge.exposeInMainWorld("hslLauncher", {
   switchAccount: (userId) => ipcRenderer.invoke("launcher:switch-account", userId),
   toggleLibraryFavorite: (packKey) => ipcRenderer.invoke("launcher:toggle-library-favorite", packKey),
   useLibraryPack: (packId) => ipcRenderer.invoke("launcher:use-library-pack", packId),
-  syncPlugin: invoke("launcher:sync-plugin"),
 });
