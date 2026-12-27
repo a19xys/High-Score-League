@@ -48,6 +48,10 @@ local function load_module(relative_path)
 end
 
 function hsl_score.startplugin()
+  if os.getenv("HSL_ATTEMPT_ID") then
+    hsl_score.attempt = load_module("core/attempt.lua")
+    return hsl_score.attempt.start(plugin_folder)
+  end
   local config_module = load_module("core/config.lua")
   local json = load_module("core/json.lua")
   local paths_module = load_module("core/paths.lua")

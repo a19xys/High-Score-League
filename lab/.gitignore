@@ -1,0 +1,10 @@
+# Only laboratory sources. Never capture runs, libraries, credentials or fixtures generated on disk.
+/*
+!/.gitignore
+!/*.cjs
+!/*.lua
+!/*.ps1
+!/*.sql
+!/*.md
+!/package.json
+!/package-lock.json

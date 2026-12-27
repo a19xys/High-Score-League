@@ -1,0 +1,1 @@
+{"name":"hsl-f1-tools","private":true,"dependencies":{"@embedded-postgres/windows-x64":"17.12.0-beta.19","@supabase/cli-windows-x64":"3.6.0","pg":"8.23.1"}}

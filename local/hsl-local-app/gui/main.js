@@ -2,6 +2,10 @@ const path = require("node:path");
 const fs = require("node:fs");
 const { pathToFileURL } = require("node:url");
 const { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, net, powerMonitor, safeStorage, shell } = require("electron");
+if (app.isPackaged && require("../package.json").hslF2 && !process.env.HSL_PACKAGED_SMOKE_FILE) {
+  require("./attempt-main").start();
+  return;
+}
 const service = require("./launcher-service");
 const { applyLibraryLocationCandidate, showLibraryLocationDialog } = require("./library-location-dialog");
 const { createConnectivityService, isCommittedConnected } = require("../src/connectivity-service");
