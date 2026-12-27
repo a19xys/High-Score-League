@@ -14,7 +14,18 @@ async function main() {
   const c = await connect();
   try {
     await c.query('begin read only');
-    const visible = await ranking();
+    const pac = require('./pac-receipt.json');
+    const pacPack = require('./library/Pac-Man/pack.json');
+    const pacTarget = { week: pacPack.weekId, pack: pac.packId, manifest: pac.competitionManifestSha256 };
+    const visible = await ranking(),
+      pacVisible = await ranking(pacTarget.week);
+    const pacPolicy = (
+      await c.query(
+        'select mode,policy_fingerprint,frozen_at from public.week_competition_policies where week_id=$1',
+        [pacTarget.week],
+      )
+    ).rows[0];
+    assert.ok(pacPolicy.frozen_at && pacPolicy.mode === 'attempt');
     const {
       rows: [db],
     } = await c.query(
@@ -34,9 +45,13 @@ async function main() {
     assert.equal(totals.submissions, totals.signatures);
     assert.equal(totals.official_rows, 0);
     const checks = [];
-    for (const name of ['runs/offline1', 'runs/online1', 'runs/practice1', 'human']) {
+    for (const name of ['runs/offline1', 'runs/online1', 'runs/practice1', 'human', 'human-pac']) {
       const dir = path.join(__dirname, name);
-      if (!fs.existsSync(path.join(dir, 'attempts.sqlite'))) continue;
+      if (name === 'runs/offline1' && !fs.existsSync(path.join(dir, 'attempts.sqlite'))) continue;
+      const isPac = name === 'human-pac';
+      const target = isPac ? pacTarget : base,
+        table = isPac ? pacVisible : visible;
+      const policy = isPac ? pacPolicy : db;
       const local = new DatabaseSync(path.join(dir, 'attempts.sqlite'), { readOnly: true });
       const logs = fs
         .readdirSync(dir)
@@ -60,7 +75,7 @@ async function main() {
         }
         for (const a of attempts) {
           const { rows } = await c.query(
-            `select s.id,s.player_id,s.score::int,s.is_valid,s.is_hidden,s.submitted_at,s.detected_at,g.public_key,
+            `select s.id,s.rom_name,s.player_id,s.score::int,s.is_valid,s.is_hidden,s.submitted_at,s.detected_at,g.public_key,
        g.week_id,g.issued,g.until_at,g.deliver_by,g.policy,g.manifest,g.pack_id,r.body,r.signature,r.digest
        from hsl_attempt.results r join public.submissions s on s.id=r.submission_id
        join hsl_attempt.sessions g on r.session_id=g.id where r.session_id=$1 and r.ordinal=$2`,
@@ -96,15 +111,16 @@ async function main() {
               r.signature,
             ),
           );
-          assert.equal(r.pack_id, base.pack);
-          assert.equal(r.manifest, base.manifest);
-          assert.equal(r.week_id, base.week);
+          assert.equal(r.rom_name, isPac ? 'pacman' : 'invaders');
+          assert.equal(r.pack_id, target.pack);
+          assert.equal(r.manifest, target.manifest);
+          assert.equal(r.week_id, target.week);
           assert.ok(r.is_valid && !r.is_hidden && r.player_id === a.owner && msg.owner === a.owner);
           assert.ok(
             msg.run === a.run &&
               msg.n === a.n &&
               msg.policy === r.policy &&
-              r.policy === db.policy_fingerprint,
+              r.policy === policy.policy_fingerprint,
           );
           assert.ok(r.until_at - r.issued === 14400000 && r.deliver_by - r.until_at === 86400000);
           assert.ok(msg.startLo >= +r.issued && msg.endHi < +r.until_at && +r.detected_at === msg.endHi);
@@ -125,7 +141,13 @@ async function main() {
           );
           assert.ok(response.delivery.ack.hash === r.digest && response.delivery.ack.run === a.run);
           assert.equal(+new Date(response.delivery.ack.acceptedAt), +r.submitted_at);
-          if (name === 'human' && stop) assert.ok(response.time < stop.time && pub.time < response.time);
+          if (name.startsWith('human')) {
+            assert.ok(stop && response.time < stop.time && pub.time < response.time);
+            assert.ok(
+              table.includes(r.id) &&
+                table.includes((isPac ? 'pacf3' : 'invf3') + ' · ' + r.score + ' puntos'),
+            );
+          }
           Object.assign(itemRow, {
             score: r.score,
             body: r.body.toString(),
@@ -136,20 +158,21 @@ async function main() {
             ack: response.delivery.ack,
             received: response.time,
             stop: stop?.time,
-            visibleInLatest: visible.includes(r.id),
+            visibleInLatest: table.includes(r.id),
           });
         }
         if (['runs/online1', 'runs/offline1'].includes(name)) {
           const [a, b] = item.activity;
           assert.ok(a.score > 0 && a.delivery === 'confirmed' && b.reason === 'pause' && b.delivery === null);
         }
+        if (name.startsWith('human')) assert.ok(item.activity.some((a) => a.delivery === 'confirmed'));
         checks.push(item);
       } finally {
         local.close();
       }
     }
     await c.query('rollback');
-    console.log(JSON.stringify({ db, totals, visible, checks }, null, 2));
+    console.log(JSON.stringify({ db, totals, visible, pacVisible, pacPolicy, checks }, null, 2));
   } finally {
     await c.end();
   }

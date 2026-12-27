@@ -18,6 +18,7 @@ module.exports = {
   files: [
     "gui/**/*",
     "src/**/*",
+    "!src/attempt{,/**/*}",
     "app.js",
     "mame-runtime-manifest.json",
     "package.json",

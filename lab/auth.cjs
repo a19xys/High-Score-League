@@ -1,7 +1,7 @@
 const crypto=require('node:crypto'),assert=require('node:assert/strict')
-const {post}=require('../src/local/hsl-local-app/src/attempt/delivery.cjs')
+const {post}=require('../local/hsl-local-app/src/attempt/delivery.cjs')
 const {player,other}=require('./db-private.json')
-const api='http://127.0.0.1:36642',route='/api/launcher/competition/sessions'
+const api='http://127.0.0.1:36643',route='/api/launcher/competition/sessions'
 const request={request:crypto.randomUUID(),week:'7e8576e0-cab6-495c-9030-8e405d31dcad',pack:'space-invaders-s1-w1-r2',
  manifest:'782a2ca4b8a818dd44ec6279951022c9e6c804b5e7051877d6a762753bd02d53',client:'0.3.1',
  profile:'mame-0.287/hsl-0.4.0/invaders-game-mode-final-v1',pub:crypto.generateKeyPairSync('ed25519').publicKey.export({format:'der',type:'spki'}).toString('base64')}

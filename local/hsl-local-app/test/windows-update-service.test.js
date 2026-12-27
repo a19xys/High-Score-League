@@ -7,6 +7,11 @@ const {
   resolveWindowsUpdateEnablement,
 } = require("../src/windows-update-service");
 
+function offer(version = "0.3.0") {
+  return { version, files: [{ url: "High-Score-League-Setup-" + version + ".exe", size: 125,
+    sha512: Buffer.alloc(64, 1).toString("base64") }] };
+}
+
 class FakeUpdater extends EventEmitter {
   constructor() {
     super();
@@ -104,8 +109,7 @@ test("available is public and sanitized; decline is process-only and never downl
   updater.checkResult = { isUpdateAvailable: true };
   const checking = service.checkOnce();
   updater.emit("update-available", {
-    version: "0.3.0",
-    files: [{ url: "https://secret.invalid/installer.exe?token=bad" }],
+    ...offer(),
     token: "bad",
   });
   await checking;
@@ -140,7 +144,7 @@ test("check error is silent public state with a sanitized code", async () => {
 async function makeAvailable(service, updater) {
   updater.checkResult = { isUpdateAvailable: true };
   const checking = service.checkOnce();
-  updater.emit("update-available", { version: "0.3.0" });
+  updater.emit("update-available", offer());
   await checking;
 }
 
@@ -158,10 +162,10 @@ test("accept owns one download, sanitizes progress and installs once after updat
   updater.emit("download-progress", { percent: 47.256, transferred: 123, total: 456 });
   assert.deepEqual(service.getState().progress, { percent: 47.3 });
   updater.emit("update-downloaded", {
-    version: "0.3.0",
-    downloadedFile: "C:/Users/user/AppData/secret-installer.exe",
+    ...offer(),
+    downloadedFile: "C:/Users/user/AppData/High-Score-League-Setup-0.3.0.exe",
   });
-  updater.emit("update-downloaded", { version: "0.3.0" });
+  updater.emit("update-downloaded", { ...offer(), downloadedFile: offer().files[0].url });
   releaseDownload([]);
   const result = await accepted;
   assert.equal(result.ok, true);
@@ -196,10 +200,46 @@ test("normal exit wins over a late downloaded event and shutdown never installs"
   updater.downloadImpl = () => new Promise(() => {});
   const accepted = service.accept();
   canInstall = false;
-  updater.emit("update-downloaded", { version: "0.3.0" });
+  updater.emit("update-downloaded", { ...offer(), downloadedFile: offer().files[0].url });
   assert.equal((await accepted).errorCode, "UPDATE_INSTALL_SKIPPED_EXIT_IN_PROGRESS");
   assert.equal(updater.installCalls.length, 0);
   service.shutdown("normal-quit");
-  updater.emit("update-downloaded", { version: "0.3.0" });
+  updater.emit("update-downloaded", { ...offer(), downloadedFile: offer().files[0].url });
   assert.equal(updater.installCalls.length, 0);
+});
+
+test("update waits for the game to finish, including when a second notification arrives", async () => {
+  let playing = true;
+  const { service, updater } = enabledService({ isPlaying: () => playing });
+  await makeAvailable(service, updater);
+  updater.downloadImpl = () => new Promise(() => {});
+  const download = service.accept();
+  updater.emit("update-downloaded", { ...offer(), downloadedFile: offer().files[0].url });
+  assert.equal((await download).status, "deferred");
+  service.resumeInstall();
+  assert.equal(updater.installCalls.length, 0);
+  playing = false;
+  service.resumeInstall();
+  service.resumeInstall();
+  assert.equal(updater.installCalls.length, 1);
+});
+
+test("reject stale versions, ambiguous offers, and different installer identities", async () => {
+  for (const info of [offer("0.2.0"), offer("0.1.9"), offer("next"), {version:"0.3.0"},
+    {...offer(), files:[...offer().files, ...offer().files]}, {...offer(), sha512:"bad"}]) {
+    const {service,updater}=enabledService();
+    updater.emit("update-available",info);
+    assert.equal(service.getState().lastErrorCode,"UPDATE_INVALID_OFFER");
+    assert.equal((await service.accept()).ok,false);
+  }
+  for(const changed of [offer("0.3.1"),{downloadedFile:"another.exe"},{downloadedFile:null},
+    {files:[{...offer().files[0],size:124}]},
+    {files:[{...offer().files[0],sha512:Buffer.alloc(64,2).toString("base64")}]}]){
+    const {service,updater}=enabledService();
+    await makeAvailable(service,updater);
+    const result=service.accept();
+    updater.emit("update-downloaded",{...offer(),downloadedFile:offer().files[0].url,...changed});
+    assert.equal((await result).errorCode,"UPDATE_IDENTITY_MISMATCH");
+    assert.equal(updater.installCalls.length,0);
+  }
 });

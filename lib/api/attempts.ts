@@ -26,19 +26,19 @@ function publicKey(s: string) {
   requireValue(b.length === 44 && b.subarray(0, 12).toString('hex') === '302a300506032b6570032100', 'KEY');
   return createPublicKey({ key: b, type: 'spki', format: 'der' });
 }
-// F2 uses a disposable, loopback-only PG database and separate temporary player credentials.
+// F3 uses a disposable, loopback-only PG database and separate temporary player credentials.
 export async function inLab<T>(work: (c: PoolClient) => Promise<T>) {
-  const password = process.env.HSL_F2_API_PASSWORD;
+  const password = process.env.HSL_F3_API_PASSWORD;
   requireValue(
-    password && process.env.HSL_F2_LAB === 'local' && !process.env.NEXT_PUBLIC_SUPABASE_URL,
+    password && process.env.HSL_F3_LAB === 'local' && !process.env.NEXT_PUBLIC_SUPABASE_URL,
     'DISABLED',
     404,
   );
   pool ??= new Pool({
     host: '127.0.0.1',
-    port: 56642,
-    database: 'hsl_f2',
-    user: 'f2_web',
+    port: 56643,
+    database: 'hsl_f3',
+    user: 'f3_web',
     password,
     ssl: false,
     max: 6,
@@ -50,7 +50,7 @@ export async function inLab<T>(work: (c: PoolClient) => Promise<T>) {
     const {
       rows: [r],
     } = await c.query(
-      "select current_database()='hsl_f2' and inet_server_addr()='127.0.0.1'::inet and inet_server_port()=56642 and current_user='f2_web' as isolated",
+      "select current_database()='hsl_f3' and inet_server_addr()='127.0.0.1'::inet and inet_server_port()=56643 and current_user='f3_web' as isolated",
     );
     requireValue(r.isolated, 'DESTINATION', 503);
     await c.query('set local role service_role');
@@ -65,13 +65,20 @@ export async function inLab<T>(work: (c: PoolClient) => Promise<T>) {
   }
 }
 
+// The session pins the profile. Never infer the ROM from the submitted score.
+const profiles = new Map([
+  ['mame-0.287/hsl-0.4.0/invaders-game-mode-final-v1', { rom: 'invaders', step: 10, maxDelta: 300 }],
+  ['mame-0.287/hsl-0.4.0/pacman-midway-v1', { rom: 'pacman', step: 10, maxDelta: 5000 }],
+]);
+
 type RequestFields = Record<string, string>;
 async function open(c: PoolClient, owner: string, data: RequestFields) {
   const { request, week, pack, manifest, pub, profile } = data;
   requireValue(uuid(request) && uuid(week), 'REQUEST');
   publicKey(pub);
+  const rules = profiles.get(profile);
   requireValue(
-    profile === 'mame-0.287/hsl-0.4.0/invaders-game-mode-final-v1' && data.client === '0.3.1',
+    rules && data.client === '0.3.1',
     'PROFILE',
     422,
   );
@@ -84,12 +91,12 @@ async function open(c: PoolClient, owner: string, data: RequestFields) {
     join public.season_memberships m on m.season_id=s.id and m.player_id=$1 and m.status='active'
     join public.week_competition_policies p on p.week_id=w.id and p.mode='attempt'
     join public.launcher_packs k on k.week_id=w.id and k.pack_id=p.launcher_pack_id
-    where w.id=$2 and s.status='active' and w.status in ('active','frozen') and p.rom_name='invaders'
+    where w.id=$2 and s.status='active' and w.status in ('active','frozen') and p.rom_name=$5
      and p.mame_version='0.287' and p.plugin_version='0.4.0'
      and clock_timestamp()>=s.starts_at and clock_timestamp()<s.ends_at and w.final_deadline_at<=s.ends_at
      and k.status='published' and k.pack_id=$3 and k.competition_manifest_sha256=$4
     for update of w,p,k,m for share of s`,
-    [owner, week, pack, manifest],
+    [owner, week, pack, manifest, rules.rom],
   );
   requireValue(p, 'NOT_ELIGIBLE', 403);
   const {
@@ -186,6 +193,8 @@ async function submit(c: PoolClient, owner: string, data: RequestFields) {
     throw new Denied(422, 'BODY');
   }
   requireValue(o && typeof o === 'object', 'BODY');
+  const rules = profiles.get(g.profile);
+  requireValue(rules, 'PROFILE', 422);
   const { begin, end, score, startLo, startHi, endLo, endHi } = o;
   const canonical = JSON.stringify({
     domain: 'hsl.attempt/1',
@@ -232,8 +241,8 @@ async function submit(c: PoolClient, owner: string, data: RequestFields) {
       begin > 0 &&
       end > begin &&
       score > 0 &&
-      score % 10 === 0 &&
-      score <= 300 * (end - begin) &&
+      score % rules.step === 0 &&
+      score <= rules.maxDelta * (end - begin) &&
       startLo >= +g.issued &&
       startLo <= startHi &&
       endLo > startLo &&
@@ -265,7 +274,7 @@ async function submit(c: PoolClient, owner: string, data: RequestFields) {
   } = await c.query(
     `insert into public.submissions(id,week_id,player_id,score,source,rom_name,mame_version,client_version,detected_at,
     launcher_pack_id,competition_integrity_version,competition_manifest_sha256,competition_policy_fingerprint,duplicate_key)
-    values ($1,$2,$3,$4,'mame_memory','invaders','0.287','0.3.1',$5,$6,3,$7,$8,$9) returning submitted_at`,
+    values ($1,$2,$3,$4,'mame_memory',$10,'0.287','0.3.1',$5,$6,3,$7,$8,$9) returning submitted_at`,
     [
       receipt,
       g.week_id,
@@ -276,6 +285,7 @@ async function submit(c: PoolClient, owner: string, data: RequestFields) {
       g.manifest,
       g.policy,
       'hsl:attempt:' + sha(run + '/' + n),
+      rules.rom,
     ],
   );
   return {
@@ -292,7 +302,7 @@ export async function attemptRequest(
   let data: RequestFields = {};
   let owner: string | undefined;
   try {
-    requireValue(req.headers.get('host') === '127.0.0.1:36642', 'ORIGIN', 403);
+    requireValue(req.headers.get('host') === '127.0.0.1:36643', 'ORIGIN', 403);
     const token = req.headers.get('authorization')?.match(/^Bearer ([0-9a-f]{64})$/)?.[1];
     requireValue(token, 'AUTH', 401);
     requireValue(

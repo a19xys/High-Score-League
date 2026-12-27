@@ -2,14 +2,14 @@ const { app, BrowserWindow, ipcMain, powerMonitor, session, dialog } = require('
 const path = require('node:path'),
   fs = require('node:fs');
 const { controller } = require('../src/attempt/controller.cjs');
-const origin = 'http://127.0.0.1:36642';
+const origin = 'http://127.0.0.1:36643';
 function start() {
-  const root = process.env.HSL_F2_PROFILE;
+  const root = process.env.HSL_F3_PROFILE;
   if (!root || !path.isAbsolute(root) || !fs.existsSync(path.join(root, 'player.json'))) {
     app.exit(2);
     return;
   }
-  app.setName('High Score League F2');
+  app.setName('High Score League F3');
   app.setPath('userData', root);
   app.setPath('sessionData', root);
   app.setPath('logs', root);
@@ -29,7 +29,7 @@ function start() {
         JSON.stringify({ time: new Date().toISOString(), ...entry }) + '\n',
       );
     } catch {
-      console.warn('No se pudo escribir el registro de diagnóstico de F2.');
+      console.warn('No se pudo escribir el registro de diagnóstico de F3.');
     }
   };
   const state = { status: 'Preparando biblioteca', rows: [], playing: false };
@@ -49,7 +49,7 @@ function start() {
       });
       ranking.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
       ranking.webContents.on('will-navigate', (e) => e.preventDefault());
-      ranking.loadURL(origin + '/ensayo').catch(() => notify({ error: 'Clasificación no disponible' }));
+      ranking.loadURL(origin + '/ensayo?week=' + encodeURIComponent(state.week)).catch(() => notify({ error: 'Clasificación no disponible' }));
     } else ranking.reload();
     ranking.show();
     ranking.focus();
@@ -64,6 +64,10 @@ function start() {
       const library = profile.library;
       state.hero =
         'data:image/png;base64,' + fs.readFileSync(path.join(library, 'assets/hero.png')).toString('base64');
+      const pack = JSON.parse(fs.readFileSync(path.join(library, 'pack.json'), 'utf8'));
+      state.week = pack.weekId;
+      state.title = profile.title;
+      state.details = profile.details;
       state.name = profile.name;
       game = controller({
         home: root,
@@ -100,7 +104,7 @@ function start() {
         minHeight: 685,
         autoHideMenuBar: true,
         backgroundColor: '#eef4fb',
-        title: 'High Score League · F2',
+        title: 'High Score League · F3',
         webPreferences: {
           preload: path.join(__dirname, 'attempt-preload.js'),
           sandbox: true,
@@ -159,10 +163,10 @@ function start() {
     .catch((err) => {
       trace({ fatal: String(err.stack) });
       dialog.showErrorBox(
-        'High Score League · F2',
+        'High Score League · F3',
         'No se pudo abrir la actividad local. Se conserva la base para revisión. ' + err.message,
       );
       app.exit(1);
     });
 }
-module.exports = { start };
+start();

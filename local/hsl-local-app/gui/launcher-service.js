@@ -3750,6 +3750,7 @@ async function activateLibraryPack(packId, options = {}) {
 }
 
 module.exports = {
+  isGameInProgress: () => activeMameLaunchReservationCount > 0 || activeMameRunCount > 0,
   applyCompetitionAuthorityState,
   activateLibraryPack,
   activatePackDirectory,

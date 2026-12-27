@@ -3,7 +3,7 @@ const { DatabaseSync } = require('node:sqlite');
 const fs = require('node:fs');
 const path = require('node:path');
 const assert = require('node:assert/strict');
-const { open } = require('../src/local/hsl-local-app/src/attempt/store.cjs');
+const { open } = require('../local/hsl-local-app/src/attempt/store.cjs');
 const dir = fs.mkdtempSync(path.join(__dirname, 'runs/schema-'));
 const file = path.join(dir, 'attempts.sqlite');
 fs.copyFileSync(path.join(__dirname, 'runs/offline1/attempts.sqlite'), file, fs.constants.COPYFILE_EXCL);

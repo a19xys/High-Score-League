@@ -1,7 +1,7 @@
 const { digest } = require('./store.cjs');
 async function post(origin, path, token, data) {
   const url = new URL(origin);
-  if (url.origin !== origin || origin !== 'http://127.0.0.1:36642') throw Error('origin');
+  if (url.origin !== origin || origin !== 'http://127.0.0.1:36643') throw Error('origin');
   const r = await fetch(origin + path, {
     method: 'POST',
     redirect: 'error',

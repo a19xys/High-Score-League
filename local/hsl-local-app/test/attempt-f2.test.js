@@ -118,7 +118,7 @@ test('Stream accepts fragmented UTF-8 and noise, rejects wrong run, gaps, reorde
 });
 
 test('Only a matching service, identity, status, receipt and digest confirm delivery', async (t) => {
-  const origin = 'http://127.0.0.1:36642';
+  const origin = 'http://127.0.0.1:36643';
   const db = start();
   try {
     end(db);

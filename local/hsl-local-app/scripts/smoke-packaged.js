@@ -177,7 +177,7 @@ async function smokePackaged(options = {}) {
   child.stderr.on("data", collect);
   try {
     const report = await waitForFile(reportPath, options.timeoutMs, child, () => diagnosticOutput);
-    if (!report.isPackaged || report.version !== packageMetadata.version || report.productName !== "High Score League") {
+    if (!report.isPackaged || report.version !== (options.expectedVersion ?? packageMetadata.version) || report.productName !== "High Score League") {
       throw new Error(`Readiness empaquetada invalida: ${JSON.stringify(report)}`);
     }
     if (!report.mame?.available || report.mame.version !== manifest.version || !report.productConfigAvailable || !report.pluginAvailable) {

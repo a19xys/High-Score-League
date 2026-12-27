@@ -5,7 +5,11 @@ export const dynamic = 'force-dynamic';
 export default async function Ensayo({ searchParams }: { searchParams: Promise<{ week?: string }> }) {
   const week = (await searchParams).week ?? '7e8576e0-cab6-495c-9030-8e405d31dcad';
   if (!/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(week)) notFound();
-  if (process.env.HSL_F2_LAB !== 'local') notFound();
+  if (process.env.HSL_F3_LAB !== 'local') notFound();
+  const { rows: [game] } = await inLab(c => c.query(
+    'select title from public.games g join public.weeks w on w.game_id=g.id where w.id=$1', [week],
+  ));
+  if (!game) notFound();
   const data = await inLab(
     async (c) =>
       (
@@ -22,8 +26,8 @@ export default async function Ensayo({ searchParams }: { searchParams: Promise<{
   const leaderboard = buildLeaderboardFromSubmissions(data, data[0]?.status ?? 'active');
   return (
     <section className="mx-auto max-w-3xl py-10">
-      <p className="text-sm font-bold uppercase tracking-widest">F2 · Clasificación local de prueba</p>
-      <h1 className="my-5 text-4xl font-bold">Space Invaders</h1>
+      <p className="text-sm font-bold uppercase tracking-widest">F3 · Clasificación local de prueba</p>
+      <h1 className="my-5 text-4xl font-bold">{game.title}</h1>
       <table className="w-full text-left">
         <thead>
           <tr>

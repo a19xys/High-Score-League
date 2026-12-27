@@ -12,7 +12,7 @@ function jsonError(error: string, status = 400) {
 }
 
 export async function PATCH(request: NextRequest, { params }: RouteContext) {
-  if(process.env.HSL_F2_LAB==="local"){
+  if(process.env.HSL_F3_LAB==="local"){
     const {attemptRequest}=await import("@/lib/api/attempts");
     return attemptRequest(request,"moderate",(await params).submissionId);
   }

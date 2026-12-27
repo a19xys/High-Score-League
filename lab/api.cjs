@@ -2,7 +2,7 @@ const assert = require('node:assert/strict');
 const { generateKeyPairSync, sign, randomUUID } = require('node:crypto');
 const { connect } = require('./postgres.cjs');
 const tokens = require('./db-private.json');
-const origin = 'http://127.0.0.1:36642';
+const origin = 'http://127.0.0.1:36643';
 const sessions = '/api/launcher/competition/sessions',
   attempts = '/api/submissions/attempts';
 const base = {
@@ -93,7 +93,7 @@ async function fixture(c) {
 const revoke = (id, reason = 'sanción de prueba', role = 'admin') =>
   call('/api/admin/competition-sessions/' + id, { reason }, role);
 const moderate = (id, data, role = 'admin') =>
-  call('/api/admin/submissions/' + id, { reason: 'revisión F2', ...data }, role);
+  call('/api/admin/submissions/' + id, { reason: 'revisión F3', ...data }, role);
 const submit = (data, role) => call(attempts, data, role);
 async function ranking(week = base.week) {
   const html = await (await fetch(origin + '/ensayo?week=' + week, { redirect: 'error' })).text();

@@ -15,6 +15,8 @@ function clock() {
 function paint(s) {
   current = { ...s, received: performance.now() };
   el('user').textContent = s.name;
+  el('game').textContent = s.title;
+  el('details').textContent = s.details;
   if (!el('hero').hasAttribute('src')) el('hero').src = s.hero;
   el('play').disabled = el('practice').disabled = !!s.playing || !!s.accountChanged;
   el('play').textContent = s.playing ? 'En curso' : '▶   Jugar';

@@ -4,14 +4,18 @@ const path = require('node:path'),
   assert = require('node:assert/strict');
 const { spawn } = require('node:child_process'),
   { randomUUID } = require('node:crypto');
-const { prepare } = require('../src/local/hsl-local-app/src/attempt/prepare.cjs');
-const { channel } = require('../src/local/hsl-local-app/src/attempt/protocol.cjs');
-const product = path.resolve(__dirname, '../src/local/hsl-local-app/.cache/product');
+const { prepare } = require('../local/hsl-local-app/src/attempt/prepare.cjs');
+const { channel } = require('../local/hsl-local-app/src/attempt/protocol.cjs');
+const product = path.resolve(__dirname, '../local/hsl-local-app/.cache/product');
 const pluginRoot = path.join(product, 'hsl/mame-plugin/hsl-score');
 const mode = process.argv[2];
 async function run() {
-  const simulated = mode === 'boundary';
-  assert.ok(simulated || mode === 'two' || mode === 'last' || mode === 'bindings' || mode === 'scenario');
+  const negative = mode === 'pac-negative';
+  const pac = mode === 'pac-boundary' || negative;
+  const simulated = mode === 'boundary' || mode === 'pac-boundary';
+  assert.ok(
+    simulated || negative || mode === 'two' || mode === 'last' || mode === 'bindings' || mode === 'scenario',
+  );
   const home = fs.mkdtempSync(path.join(__dirname, 'runs', mode + '-'));
   const prep = await prepare(
     {
@@ -19,8 +23,8 @@ async function run() {
       pluginRoot,
       rootPath: path.join(product, 'product-integrity-root.json'),
       runtimeRoot: path.join(product, 'mame/0.287/runtime'),
-      receipt: require('./provenance.json'),
-      library: path.join(__dirname, 'library/Space Invaders'),
+      receipt: require(pac ? './pac-receipt.json' : './provenance.json'),
+      library: path.join(__dirname, pac ? 'library/Pac-Man' : 'library/Space Invaders'),
     },
     simulated,
   );
@@ -79,7 +83,7 @@ async function run() {
       ...(mode === 'bindings' ? [] : ['-keyboardprovider', 'none']),
       '-nomouse',
       '-seconds_to_run',
-      mode === 'two' ? '150' : mode === 'last' ? '90' : '3',
+      mode === 'two' ? '150' : mode === 'last' ? '90' : negative ? '10' : '3',
       '-autoboot_delay',
       '0',
       '-autoboot_script',
@@ -96,6 +100,20 @@ async function run() {
   });
   clearTimeout(guard);
   assert.equal(exit, 0);
+  if (negative) {
+    const scenario = process.env.SCENARIO;
+    const fault = events.find((e) => e.kind === 'incident')?.reason;
+    assert.ok(!events.some((e) => ['begin', 'consolidated'].includes(e.kind)));
+    if (scenario === 'players') {
+      const blocked = lines.includes('TEST selected=0') && !fault;
+      assert.ok(blocked || fault === 'two_players');
+      console.log('PASS P2', blocked ? 'blocked' : 'rejected');
+    } else {
+      assert.equal(fault, ['service', 'rack', 'difficulty'].includes(scenario) ? 'dip' : scenario);
+      console.log('PASS', scenario, fault);
+    }
+    return;
+  }
   if (mode === 'scenario') {
     const scenario = process.env.SCENARIO;
     if (scenario === 'save')

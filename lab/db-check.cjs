@@ -1,6 +1,6 @@
 const {connect}=require('./postgres.cjs')
 const {DatabaseSync}=require('node:sqlite')
-const {post}=require('../src/local/hsl-local-app/src/attempt/delivery.cjs')
+const {post}=require('../local/hsl-local-app/src/attempt/delivery.cjs')
 const {player,other}=require('./db-private.json')
 const assert=require('node:assert/strict')
 const crypto=require('node:crypto')
@@ -15,7 +15,7 @@ function packet(location){
 async function check(mode,location){
  const c=await connect()
  const msg=packet(location)
- const call=(data=msg,tok=player)=>post('http://127.0.0.1:36642','/api/submissions/attempts',tok,data)
+ const call=(data=msg,tok=player)=>post('http://127.0.0.1:36643','/api/submissions/attempts',tok,data)
  const status=async()=> (await c.query('select frozen_at,(select count(*)::int from public.submissions) rows,(select count(*)::int from hsl_attempt.results) results from public.week_competition_policies')).rows[0]
  try{
   console.log('before',await status())
@@ -60,7 +60,7 @@ async function check(mode,location){
   assert.ok(r.is_valid&&!r.is_hidden)
   const after=await status()
   assert.ok(after.frozen_at&&after.results===after.rows&&after.rows===before.rows+(res.status===201?1:0))
-  const html=await (await fetch('http://127.0.0.1:36642/ensayo')).text()
+  const html=await (await fetch('http://127.0.0.1:36643/ensayo')).text()
   assert.ok(html.includes('jugadorf2')&&html.includes(r.id)&&html.includes(String(r.score)))
   console.log('web + signature + body + database OK',r.score,after)
  }finally{await c.end()}

@@ -1,5 +1,5 @@
 const path=require('node:path'),fs=require('node:fs'),{spawn}=require('node:child_process'),assert=require('node:assert/strict')
-const root=path.join(__dirname,'../src/local/hsl-local-app')
+const root=path.join(__dirname,'../local/hsl-local-app')
 const {controller}=require(path.join(root,'src/attempt/controller.cjs'))
 const product=path.join(root,'.cache/product')
 const mode=process.argv[2]||'pair',home=path.join(__dirname,'runs',process.argv[3])
@@ -12,7 +12,7 @@ const trace=v=>{
 }
 let rows=[],status
 const settings={
- home,version:'0.3.1',origin:'http://127.0.0.1:36642',owner:'a0000000-0000-4000-8000-000000000001',token:require('./db-private.json').player,
+ home,version:'0.3.1',origin:'http://127.0.0.1:36643',owner:'a0000000-0000-4000-8000-000000000001',token:require('./db-private.json').player,
  library:path.join(__dirname,'library/Space Invaders'),receipt:require('./provenance.json'),
  pluginRoot:path.join(product,'hsl/mame-plugin/hsl-score'),runtimeRoot:path.join(product,'mame/0.287/runtime'),
  rootPath:path.join(product,'product-integrity-root.json'), trace, notify:x=>{if(x.rows)rows=x.rows;if(x.error)status=x.error},

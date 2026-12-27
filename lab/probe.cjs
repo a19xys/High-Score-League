@@ -1,7 +1,7 @@
 const path = require('node:path'),
   fs = require('node:fs'),
   { spawnSync } = require('node:child_process');
-const exe = path.resolve(__dirname, '../src/local/hsl-local-app/.cache/product/mame/0.287/runtime/mame.exe');
+const exe = path.resolve(__dirname, '../local/hsl-local-app/.cache/product/mame/0.287/runtime/mame.exe');
 const script = path.join(__dirname, (process.argv[2] || 'starts') + '.lua');
 const home = fs.mkdtempSync(path.join(__dirname, 'runs/probe-'));
 const r = spawnSync(

@@ -15,8 +15,8 @@ const {
   connect,
   fixture,
 } = require('./api.cjs');
-const { open, launch } = require('../src/local/hsl-local-app/src/attempt/store.cjs');
-const { controller } = require('../src/local/hsl-local-app/src/attempt/controller.cjs');
+const { open, launch } = require('../local/hsl-local-app/src/attempt/store.cjs');
+const { controller } = require('../local/hsl-local-app/src/attempt/controller.cjs');
 const owner = 'a0000000-0000-4000-8000-000000000001',
   other = owner.slice(0, -1) + '2';
 const dir = () => fs.mkdtempSync(path.join(__dirname, 'runs/cut-'));
@@ -65,7 +65,7 @@ async function child(stage, home) {
       const {
         rows: [row],
       } = await monitor.query(
-        "select exists(select from pg_stat_activity where usename='f2_web' and wait_event_type='Lock' and query like 'select w.id from public.weeks%') blocked",
+        "select exists(select from pg_stat_activity where usename='f3_web' and wait_event_type='Lock' and query like 'select w.id from public.weeks%') blocked",
       );
       if (row.blocked) terminate();
       await wait(20);

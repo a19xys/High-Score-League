@@ -23,6 +23,26 @@ function safeVersion(value) {
   return /^[0-9A-Za-z][0-9A-Za-z.+-]{0,63}$/.test(version) ? version : null;
 }
 
+// The stable channel publishes one Windows installer. electron-updater verifies its
+// SHA-512 on download. Bind that event to the exact offer accepted by the user.
+function installerIdentity(info, current) {
+  const version = info?.version;
+  const stable = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
+  if (typeof version !== "string" || !stable.test(version) || !stable.test(current)) return null;
+  const next = version.split(".").map(Number), installed = current.split(".").map(Number);
+  const i = next.findIndex((v, index) => v !== installed[index]);
+  if (i < 0 || !next.every(Number.isSafeInteger) || next[i] <= installed[i]) return null;
+  if (!Array.isArray(info.files) || info.files.length !== 1) return null;
+  const file = info.files[0];
+  const name = "High-Score-League-Setup-" + version + ".exe";
+  if (file?.url !== name || !Number.isSafeInteger(file.size) || file.size <= 0 ||
+      typeof file.sha512 !== "string" || !/^[A-Za-z0-9+/]{86}==$/.test(file.sha512)) return null;
+  if ((info.path && info.path !== name) || (info.sha512 && info.sha512 !== file.sha512)) return null;
+  if (info.downloadedFile != null && (typeof info.downloadedFile !== "string" ||
+      path.win32.basename(info.downloadedFile) !== name)) return null;
+  return [version, name, file.size, file.sha512].join("|");
+}
+
 function safeErrorCode(error, fallback) {
   const candidate = typeof error?.code === "string" ? error.code.trim() : "";
   return /^[A-Z0-9_]{3,80}$/.test(candidate) ? candidate : fallback;
@@ -69,6 +89,7 @@ function createWindowsUpdateService(options = {}) {
   let initialized = false;
   let shutdown = false;
   let accepted = false;
+  let offer = null;
   let installRequested = false;
   let checkPromise = null;
   let checkCancellationToken = null;
@@ -133,6 +154,8 @@ function createWindowsUpdateService(options = {}) {
 
   function handleUpdateAvailable(info) {
     if (shutdown || state.declinedThisRun || !["checking", "idle"].includes(state.state)) return;
+    offer = installerIdentity(info, state.currentVersion);
+    if (!offer) return recordError({ code: "UPDATE_INVALID_OFFER" }, "check");
     publish({
       lastErrorCode: null,
       progress: null,
@@ -165,6 +188,11 @@ function createWindowsUpdateService(options = {}) {
 
   function handleUpdateDownloaded(info) {
     if (shutdown || !accepted || installRequested || state.state !== "downloading") return;
+    if (!offer || !info?.downloadedFile || installerIdentity(info, state.currentVersion) !== offer) {
+      const errorCode = recordError({ code: "UPDATE_IDENTITY_MISMATCH" }, "download");
+      settleDownload({ errorCode, ok: false, state: getState() });
+      return;
+    }
     publish({
       downloadedAt: asIsoTimestamp(now),
       progress: { percent: 100 },
@@ -172,6 +200,15 @@ function createWindowsUpdateService(options = {}) {
       updateVersion: safeVersion(info?.version) || state.updateVersion,
     });
 
+    resumeInstall();
+  }
+
+  function resumeInstall() {
+    if (shutdown || installRequested || state.state !== "downloaded") return;
+    if (options.isPlaying?.()) {
+      settleDownload({ ok: true, state: getState(), status: "deferred" });
+      return;
+    }
     if (options.canInstall?.() === false) {
       const errorCode = "UPDATE_INSTALL_SKIPPED_EXIT_IN_PROGRESS";
       diagnostic({ event: "windows-update-install-skipped", errorCode });
@@ -300,6 +337,7 @@ function createWindowsUpdateService(options = {}) {
     accept,
     checkOnce,
     decline,
+    resumeInstall,
     getState,
     initialize,
     shutdown: shutdownService,
