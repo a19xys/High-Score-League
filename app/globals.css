@@ -3,6 +3,8 @@
 @tailwind utilities;
 
 :root {
+  --font-sans: "Manrope";
+  --font-title: "Sora";
   color-scheme: light dark;
   --background: #eef4fb;
   --surface: #fbfdff;

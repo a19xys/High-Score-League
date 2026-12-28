@@ -1,26 +1,20 @@
 import type { Metadata } from "next";
 import { cookies } from "next/headers";
-import { Manrope, Sora } from "next/font/google";
+import "@fontsource/manrope/400.css";
+import "@fontsource/manrope/500.css";
+import "@fontsource/manrope/600.css";
+import "@fontsource/manrope/700.css";
+import "@fontsource/manrope/800.css";
+import "@fontsource/sora/400.css";
+import "@fontsource/sora/600.css";
+import "@fontsource/sora/700.css";
+import "@fontsource/sora/800.css";
 import { PlayerHoverCardProvider } from "@/components/player-hover-card";
 import { WebPresenceHeartbeat } from "@/components/presence/web-presence-heartbeat";
 import { SiteNav } from "@/components/site-nav";
 import { getServerSession } from "@/lib/auth/session";
 import { canonicalSiteOrigin } from "@/lib/site-origin";
 import "./globals.css";
-
-const manrope = Manrope({
-  subsets: ["latin"],
-  weight: ["400", "500", "600", "700", "800"],
-  variable: "--font-sans",
-  display: "swap",
-});
-
-const sora = Sora({
-  subsets: ["latin"],
-  weight: ["400", "600", "700", "800"],
-  variable: "--font-title",
-  display: "swap",
-});
 
 export const metadata: Metadata = {
   metadataBase: new URL(canonicalSiteOrigin),
@@ -124,7 +118,7 @@ export default async function RootLayout({
       <head>
         <script dangerouslySetInnerHTML={{ __html: themeScript }} />
       </head>
-      <body className={`${manrope.variable} ${sora.variable}`}>
+      <body>
         <WebPresenceHeartbeat enabled={session.status === "signed-in"} />
         <SiteNav session={session} />
         <PlayerHoverCardProvider
