@@ -7,11 +7,12 @@ const { randomUUID, createHash } = require('node:crypto');
 const { DatabaseSync } = require('node:sqlite');
 const [mode, source] = process.argv.slice(-2);
 assert.ok(['0.3.0', '0.3.1', 'clean'].includes(source));
-const root = path.join(__dirname, 'runs', 'upgrade');
+assert.ok(['init', 'verify', 'preserved'].includes(mode));
+const root = path.join(__dirname, 'runs', process.env.HSL_QA_RETURN === '1' ? 'return' : 'upgrade');
 const home = path.join(root, 'profiles', source),
   cfg = { userDataDir: home };
 const bundle =
-  mode === 'init' && source !== 'clean'
+  (mode === 'init' || mode === 'preserved') && source !== 'clean'
     ? path.resolve(
         __dirname,
         '../../../COMPETITION-INTEGRITY-IMPLEMENTATION-F3-1/distribution',

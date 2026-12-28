@@ -11,7 +11,7 @@ const { ElectronHttpExecutor } = require(
   path.join(main, 'node_modules/electron-updater/out/electronHttpExecutor'),
 );
 const { createWindowsUpdateService } = require(path.join(main, 'src/windows-update-service'));
-const dist = path.join(main, 'dist/regular'),
+const dist = process.env.HSL_QA_WINDOWS_DIST ? path.resolve(process.env.HSL_QA_WINDOWS_DIST) : path.join(main, 'dist/regular'),
   resourcesPath = path.join(dist, 'win-unpacked/resources');
 const home = fs.mkdtempSync(path.join(__dirname, 'runs/feed-'));
 app.setPath('userData', home);
