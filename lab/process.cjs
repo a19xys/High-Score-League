@@ -21,7 +21,7 @@ async function exercise(mode, home) {
   let ticks = 0;
   const game = controller({
     home,
-    version: '0.3.1',
+    version: '0.3.2',
     origin,
     owner,
     token: tokens.player,

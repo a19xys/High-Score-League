@@ -3,7 +3,7 @@ local two=os.getenv("LAB_MODE")=="two"
 local m=manager.machine
 local a=m.devices[":maincpu"].spaces["program"]
 local p=m.ioport.ports
-local t,start,n,prev=0,79,0,0
+local t,start,n,prev=0,(os.getenv("LAB_LATE")=="1" and 865 or 79),0,0
 emu.register_frame_done(function()
  t=t+1
  local v=a:read_u8(0x20ef)

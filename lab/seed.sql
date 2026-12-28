@@ -1,17 +1,15 @@
-create schema hsl_lab;
-create table hsl_lab.tokens(digest text primary key, actor uuid not null references public.profiles, expires timestamptz not null);
+-- Supabase platform grants reproduced for the disposable cluster only.
 grant service_role to f3_web;
-grant usage on schema hsl_lab,extensions to service_role;
-grant select on hsl_lab.tokens to service_role;
-grant select on public.profiles,public.season_memberships,public.games,public.weeks,public.seasons,
- public.launcher_packs,public.week_competition_policies,public.submissions to service_role;
+grant usage on schema extensions to service_role;
+grant select on all tables in schema public to service_role;
+grant select on public.profiles,public.weeks,public.seasons,public.season_memberships,public.games,public.weekly_results,
+ public.submissions,public.week_benchmarks,public.player_game_play_time,public.player_play_time_totals to authenticated;
+grant insert,update,delete on public.player_presence_sessions,public.play_time_events,public.player_game_play_time,public.player_play_time_totals to service_role;
 grant update(id) on public.weeks,public.seasons,public.season_memberships,public.profiles to service_role;
 grant update(status) on public.launcher_packs to service_role;
 grant update(frozen_at) on public.week_competition_policies to service_role;
 grant insert on public.submissions to service_role;
-insert into auth.users values ('a0000000-0000-4000-8000-000000000001'),('a0000000-0000-4000-8000-000000000002');
 insert into public.profiles(id,username,initials) values ('a0000000-0000-4000-8000-000000000001','jugadorf2','FQA'),('a0000000-0000-4000-8000-000000000002','observador','OBS');
-insert into auth.users values ('a0000000-0000-4000-8000-000000000003');
 insert into public.profiles(id,username,initials,is_admin) values ('a0000000-0000-4000-8000-000000000003','adminf2','ADM',true);
 insert into public.seasons(id,name,slug,status,starts_at,ends_at) values
  ('16da66c8-9267-48ea-b8b5-faea5f1d481c','Pruebas F3','ensayo-f2','active',now()-interval '2 days',now()+interval '9 days');

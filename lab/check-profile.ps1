@@ -4,7 +4,7 @@ param(
 )
 $ErrorActionPreference='Stop'
 $root=(Resolve-Path "$PSScriptRoot\..\..").Path
-$homeQa="$root\distribution\profiles\$Version"
+$homeQa="$PSScriptRoot\runs\upgrade\profiles\$Version"
 $output="$root\evidencias\profile-$Version-$Mode.txt"
 $original=@{}
 foreach($key in @('APPDATA','LOCALAPPDATA','TMP','TEMP','HSL_USER_DATA_DIR')){

@@ -10,23 +10,32 @@ const inventory = (dir) =>
     .readdirSync(dir, { recursive: true })
     .filter((x) => fs.statSync(path.join(dir, x)).isFile())
     .sort();
+const original =
+  process.env.QA_PACK ||
+  path.resolve(
+    __dirname,
+    '../../../COMPETITION-INTEGRITY-IMPLEMENTATION-F3-1/src/lab/library/Space Invaders',
+  );
 const files = inventory(folder),
-  source = inventory(process.env.QA_PACK);
+  source = inventory(original);
 assert.deepEqual(files, source);
-for (const f of files) assert.equal(hash(path.join(folder, f)), hash(path.join(process.env.QA_PACK, f)));
+for (const f of files) assert.equal(hash(path.join(folder, f)), hash(path.join(original, f)));
 const pack = hash(folder + '/competition-manifest.json');
 const asar = require('../local/hsl-local-app/node_modules/@electron/asar'),
   build = [];
 process.chdir(path.join(__dirname, '../local/hsl-local-app'));
-for (const dir of ['regular', 'lab']) {
+for (const dir of [process.argv[2] || 'qa3']) {
   const cwd = 'dist/' + dir + '/win-unpacked',
     res = cwd + '/resources',
     bundle = res + '/app.asar';
   const names = asar.listPackage(bundle).map((n) => n.replaceAll('\\', '/').replace(/^\//, ''));
   const pkg = JSON.parse(asar.extractFile(bundle, 'package.json'));
-  const ordinary = dir === 'regular';
-  assert.equal(pkg.main, ordinary ? 'gui/main.js' : 'gui/attempt-main.js');
-  assert.equal(pkg.version, ordinary ? '0.3.2' : '0.3.1');
+  assert.equal(pkg.main, 'gui/main.js');
+  assert.equal(pkg.version, '0.3.2');
+  assert.equal(pkg.hslProduct.hslOrigin, 'http://localhost:36643');
+  assert.equal(pkg.hslProduct.supabaseUrl, 'http://127.0.0.1:56644');
+  const role = JSON.parse(Buffer.from(pkg.hslProduct.supabasePublishableKey.split('.')[1], 'base64url')).role;
+  assert.equal(role, 'anon');
   assert.ok(!pkg.hslF2 && !pkg.hslF3);
   const resources = inventory(res).map((n) => n.replaceAll('\\', '/'));
   const marker = 'mame/0.287/roms/dir.txt';
@@ -39,13 +48,17 @@ for (const dir of ['regular', 'lab']) {
       ),
     );
   assert.deepEqual(forbidden, []);
-  if (ordinary) {
+  {
     assert.ok(
       !names.some(
-        (n) => n.startsWith('src/attempt/') || n.startsWith('gui/attempt') || n.includes('/attempt.html'),
+        (n) =>
+          n.startsWith('gui/attempt') ||
+          n.includes('/attempt.html') ||
+          /competition-close-seal|competition-output-monitor|pending-auto-submit-coordinator|submission-service/.test(
+            n,
+          ),
       ),
     );
-    // Lab origin and profile selectors must not be reachable from the normal entry.
     const content = fs.readFileSync(bundle);
     for (const s of [
       '127.0.0.1:36642',
@@ -61,18 +74,13 @@ for (const dir of ['regular', 'lab']) {
       assert.ok(!content.includes(s), s);
   }
   const list = ['gui/main.js', 'gui/launcher-service.js', 'src/windows-update-service.js'];
-  if (!ordinary)
-    list.push(
-      ...fs.readdirSync('src/attempt').map((x) => 'src/attempt/' + x),
-      ...inventory(path.join(__dirname, 'desktop')).map((x) => 'gui/' + x),
-    );
+  list.push(...fs.readdirSync('src/attempt').map((x) => 'src/attempt/' + x));
   for (const name of list) {
-    const origin =
-      name.startsWith('gui/') && name.includes('attempt')
-        ? path.join(__dirname, 'desktop', name.slice(4))
-        : name;
-    if (ordinary || name.includes('attempt'))
-      assert.equal(sha(asar.extractFile(bundle, path.normalize(name))), hash(origin), name);
+    const unpacked = path.join(res, 'app.asar.unpacked', name);
+    const actual = fs.existsSync(unpacked)
+      ? hash(unpacked)
+      : sha(asar.extractFile(bundle, path.normalize(name)));
+    assert.equal(actual, hash(name), name);
   }
   const plugin = [
     'core/attempt.lua',
@@ -82,13 +90,6 @@ for (const dir of ['regular', 'lab']) {
   ];
   for (const n of plugin)
     assert.equal(hash(res + '/hsl/mame-plugin/hsl-score/' + n), hash('../mame-plugin/hsl-score/' + n));
-  if (ordinary) {
-    const unpacked = path.resolve(__dirname, '../../distribution/0.3.2');
-    for (const n of inventory(cwd)) {
-      const extracted = n === 'High Score League.exe' ? 'HSL F3 QA 9d287.exe' : n;
-      assert.equal(hash(path.join(cwd, n)), hash(path.join(unpacked, extracted)), n);
-    }
-  }
   build.push({
     dir,
     version: pkg.version,
@@ -96,7 +97,8 @@ for (const dir of ['regular', 'lab']) {
     exe: hash(cwd + '/High Score League.exe'),
     asar: hash(bundle),
     forbidden,
-    fullPayloadCompared: ordinary ? inventory(cwd).length : null,
+    files: inventory(cwd).length,
+    sourceCompared: list.length + plugin.length,
   });
 }
 console.log(JSON.stringify({ identicalPackFiles: files.length, manifest: pack, build }, null, 2));

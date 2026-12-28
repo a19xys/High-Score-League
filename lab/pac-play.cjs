@@ -25,7 +25,7 @@ async function main() {
   const app = controller({
     origin,
     home,
-    version: '0.3.1',
+    version: '0.3.2',
     owner: 'a0000000-0000-4000-8000-000000000001',
     token: tokens.player,
     library,

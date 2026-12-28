@@ -90,13 +90,13 @@ check('holder, profile, revision, signature, canonical bytes and scores', async 
   );
   assert.equal(await total(g.run), 0);
 });
-check('ordinary leave, temporary token expiry, retired pack before first acceptance', async () => {
+check('ordinary leave, invalid token, retired pack before first acceptance', async () => {
   const f = await fixture(c),
     { g, user, make } = await grant(f);
   const setStatus = (status) =>
     query('update public.season_memberships set status=$1 where player_id=$2', [status, g.owner]);
-  const toggle = (days) =>
-    query("update hsl_lab.tokens set expires=now()+$1::int*interval '1 day' where actor=$2", [days, g.owner]);
+  const original=tokens.player;
+  const toggle = async (days)=>{tokens.player=days<0?'expired':original};
   try {
     await setStatus('left');
     ok(await identity(f).open(), 403);

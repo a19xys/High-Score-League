@@ -6,7 +6,7 @@ const assert = require('node:assert/strict');
 const { open } = require('../local/hsl-local-app/src/attempt/store.cjs');
 const dir = fs.mkdtempSync(path.join(__dirname, 'runs/schema-'));
 const file = path.join(dir, 'attempts.sqlite');
-fs.copyFileSync(path.join(__dirname, 'runs/offline1/attempts.sqlite'), file, fs.constants.COPYFILE_EXCL);
+fs.copyFileSync(path.join(__dirname, 'runs/late/attempts.sqlite'), file, fs.constants.COPYFILE_EXCL);
 const seed = new DatabaseSync(file);
 seed.exec('ALTER TABLE attempt DROP COLUMN observed; PRAGMA user_version=1');
 const { owner } = seed.prepare('select owner from session').get();

@@ -9,7 +9,7 @@ const base = {
   week: '7e8576e0-cab6-495c-9030-8e405d31dcad',
   pack: 'space-invaders-s1-w1-r2',
   manifest: require('./provenance.json').competitionManifestSha256,
-  client: '0.3.1',
+  client: '0.3.2',
   profile: 'mame-0.287/hsl-0.4.0/invaders-game-mode-final-v1',
 };
 async function call(route, body, who = 'player') {
@@ -93,15 +93,24 @@ async function fixture(c) {
 const revoke = (id, reason = 'sanción de prueba', role = 'admin') =>
   call('/api/admin/competition-sessions/' + id, { reason }, role);
 const moderate = (id, data, role = 'admin') =>
-  call('/api/admin/submissions/' + id, { reason: 'revisión F3', ...data }, role);
+  call('/api/admin/submissions/' + id, { reason: 'revisión de QA', ...data }, role);
 const submit = (data, role) => call(attempts, data, role);
 async function ranking(week = base.week) {
-  const html = await (await fetch(origin + '/ensayo?week=' + week, { redirect: 'error' })).text();
-  return html
-    .match(/<table[\s\S]*?<\/section>/)[0]
-    .replace(/<[^>]+>/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim();
+  const { env } = require('./platform.cjs');
+  const { createClient } = require('@supabase/supabase-js');
+  const player = createClient(env.NEXT_PUBLIC_SUPABASE_URL, env.NEXT_PUBLIC_SUPABASE_ANON_KEY, {
+    auth: { persistSession: false, autoRefreshToken: false },
+    global: { headers: { Authorization: 'Bearer ' + tokens.player } },
+  });
+  const { data, error } = await player
+    .from('submissions')
+    .select('id,score')
+    .eq('week_id', week)
+    .eq('is_valid', true)
+    .eq('is_hidden', false)
+    .order('score', { ascending: false });
+  if (error) throw error;
+  return data.map((r) => r.score + ' ' + r.id).join(' ');
 }
 module.exports = {
   assert,

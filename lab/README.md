@@ -1,66 +1,50 @@
-# Integridad por intento · Laboratorio Windows F3
+# Pruebas de integración F4 en Windows
 
-Solo en una copia de trabajo aislada. El launcher habitual conserva Protected v2. La prueba visible usa un punto de entrada Electron independiente y un servicio Next.js local. La API del ensayo requiere credenciales opacas temporales y una base privada en `127.0.0.1:56643/hsl_f3`. No cargar variables de producción. No usar una instalación del jugador como destino.
+El candidato de QA arranca en `gui/main.js`, con la misma interfaz y servicios del launcher ordinario. La única identidad de aplicación de estas pruebas es High Score League QA. El laboratorio mantiene fuera del paquete las ROM, bibliotecas, perfiles, recibos, herramientas, claves y bases. No versionar ni redistribuir esos datos. Los ensayos de F1 a F3 y sus herramientas retiradas siguen en el historial hasta `42edb4e`.
 
-## Entorno reproducible
+## Reabrir esta instalación de QA
 
-1. Partir de una carpeta vacía con `src` como raíz del checkout, `evidencias` y `distribution` como hermanas. Instalar según los lockfiles de raíz, `local/hsl-local-app` y `lab`. Ensayado con Windows x64, Node 24, Electron 43.4.0, MAME 0.287 y PostgreSQL portátil 17.12. Las órdenes de Node de los apartados siguientes se ejecutan en `lab` salvo indicación distinta.
-2. Preparar `runs` y `library/Space Invaders` con una **copia** de r2 y su recibo auténtico en `provenance.json`. No copiar cuentas ni sesiones. Los recursos de juego, la biblioteca, los perfiles y las bases se mantienen fuera de Git. Para Pac-Man hacen falta un set `pacman.zip` completo de Midway autorizado por el usuario y una portada PNG. No se convierte ningún pack v1.
-3. En la raíz ejecutar `npm.cmd test`, `.\node_modules\.bin\tsc.cmd --noEmit` y `npm.cmd run build`. En el directorio del launcher ejecutar `npm.cmd run prepare:package` y `.\node_modules\.bin\electron-builder.cmd --config ../../lab/desktop.cjs --win --x64 --dir --publish never`. La aplicación en `dist/lab/win-unpacked` es solo de ensayo.
-4. Con puertos libres, ejecutar `node postgres.cjs init` una vez en una consola independiente. Cuando el clúster nuevo termine de cargar la base, ejecutar `node postgres.cjs apply` en otra. No reinicializar un clúster existente. El arranque posterior sería `node postgres.cjs start`. Las migraciones históricas solo se leen para crear la base desechable.
-5. Ejecutar `node pac-pack.cjs "ruta\pacman.zip" "ruta\portada.png"` y `node pac-pack.cjs seed` una vez. La verificación de MAME se hace desde la copia de la ROM. El manifiesto de laboratorio incluye el lector, la ROM y pack.json. El recibo local de prueba y su inscripción en un catálogo ficticio **no acreditan distribución oficial**. El ZIP generado es privado.
-6. Ejecutar `node server.cjs` en una consola separada. Sirve únicamente rutas permitidas en `127.0.0.1:36643`. Comprobar `node auth.cjs`. Los tokens duran 24 horas. No reutilizar una semana vencida ni cambiar la hora del equipo.
+Desde la raíz del checkout, con Node 24, los cinco puertos libres y las ventanas de ensayo cerradas, ejecutar `node lab/run-qa.cjs`. Se requiere la copia completa local F4 con su base y sus herramientas. El script inicia PostgreSQL, Auth, PostgREST, el enrutador HTTP y Next en loopback. Abre el ejecutable de `dist/qa3/win-unpacked` con el perfil `lab/ordinary`. La cuenta ficticia se introduce en la pantalla de login si hace falta. No introducir datos reales. Cerrar el launcher normalmente para detener los servicios. `node lab/run-qa.cjs --check` comprueba Jugar y Actividad y sale sin jugar. La disponibilidad de Competition sigue el calendario de prueba y vencerá sin que el script cambie fecha o políticas.
 
-## Pruebas
+El ZIP por separado es una entrega de QA. Necesita esos servicios y biblioteca locales. No instalarlo sobre el producto distribuido. La cuenta ficticia, los procesos nativos y el servidor local no se incluyen en el ZIP. No copiar un perfil del usuario. Mantener las rutas con espacios entre comillas.
 
-- `node pac-play.cjs` y `node pac-play.cjs practice` usan MAME real con controles de laboratorio, vídeo y sonido desactivados. En Competition se cotejan las seis posiciones de vídeo, los eventos, SQLite, el digest, la ROM y la tabla web. `node reader.cjs pac-boundary` usa observaciones simuladas. Para `node reader.cjs pac-negative` poner SCENARIO sucesivamente a `players`, `service`, `rack`, `difficulty`, `pause` y `reset`. Quitar SCENARIO al terminar.
-- `node reader.cjs two` y `node reader.cjs boundary` cubren Space Invaders. Ejecutar `node play.cjs pair online1` y `node play.cjs practice practice1` en directorios nuevos. `node matrix.cjs`, `node deadline.cjs`, `node recovery.cjs`, `node process.cjs` y `node process.cjs busy` incluyen incidencias inducidas, entradas sintéticas y operaciones administrativas ficticias. Nunca se ejecutan contra una base externa.
-- Para cada jugador ejecutar una vez `node profile.cjs pac` o `node profile.cjs`. Elegir `human-pac` o `human` respectivamente. Usar su ruta absoluta como HSL_F3_PROFILE, HSL_USER_DATA_DIR y argumento `--user-data-dir`. Aislar también APPDATA, LOCALAPPDATA, TEMP y TMP. Abrir el ejecutable de laboratorio. Pulsar Jugar, introducir crédito con 5, empezar con 1, usar flechas y en Invaders Ctrl izquierdo. Esperar la demostración, salir con Esc, revisar Actividad y Clasificación. Cerrar el launcher antes de verificar.
-- Para un pendiente real ejecutar `node play.cjs offline offline1`. Tras `ready` detener solo la consola de `server.cjs`. Esperar el final, ejecutar `node play.cjs wait offline1` y reabrir el servidor. Mantener el original sin reenviar hasta disponer de las copias para la prueba de actualización.
+## Reproducir desde una carpeta vacía
 
-## Distribución y retorno
-
-La versión 0.3.2 es una identidad local de empaquetado. No se cambia la versión publicada. En el directorio del launcher usar en una copia nueva
+1. Crear un checkout `src` y dos carpetas hermanas `tools` y `evidencias`. Instalar según los lockfiles de raíz, `local/hsl-local-app` y `lab`. Preparar MAME 0.287 y Electron 43.4.0 según el procedimiento de compilación del launcher. Instalar Playwright Core 1.66.1 solo en `tools`. PostgreSQL 17.12 viene del paquete Windows de `lab`.
+2. En la copia probada, `tools/rest14.18/postgrest.exe` usa libpq del PostgreSQL portátil. `tools/gotrue.exe` corresponde a Supabase Auth v2.200.0, fuente `auth-2732acc2ae3ded09b71f5964decc631b8a2fe6bb` en `tools`. Para Windows se omitieron la importación unix y la llamada SO_REUSEPORT en `cmd/serve_cmd.go` de la herramienta externa. Se compiló con Go 1.27.5, CGO desactivado y `go build -mod=readonly`. No se alteró la autenticación. `platform.cjs` espera esos nombres. No usar secretos ni variables remotas. El reenvío HTTP local para Auth y REST y los objetos mínimos de Storage no equivalen a toda la plataforma gestionada.
+3. En `lab` crear `runs` y `library/Space Invaders` con una copia autorizada de r2 y su recibo en `provenance.json`. En una carpeta nueva ejecutar una sola vez `node postgres.cjs cluster`, `node platform.cjs migrate` y `node postgres.cjs platform`. El nombre interno hsl_f3 se conserva por reproducibilidad, con directorio físico exclusivo `lab/pgdata` y puerto 56643. El cliente comprueba host, puerto, usuario, base y directorio. La preparación de la plataforma usa las migraciones históricas hasta 0035 exclusivamente en este clúster nuevo.
+4. En consolas locales separadas lanzar `node platform.cjs auth`, `node platform.cjs rest` y `node platform.cjs gateway`. Se usan 56645, 56646 y 56644. Ejecutar `node platform.cjs accounts` y después `node postgres.cjs product` una sola vez. El primer comando también permite renovar los tokens de los ensayos de API cuando caducan. El segundo prepara esquema y datos sintéticos. No repetirlo sobre una base existente.
+5. Con un set de Midway autorizado por el usuario y una portada privada, ejecutar `node pac-pack.cjs "ruta\pacman.zip" "ruta\portada.png"` y `node pac-pack.cjs seed`. Nunca publicar ese ZIP o su recibo de laboratorio. No se convierte ningún pack anterior.
+6. Compilar la web desde la raíz con las variables públicas de la configuración de QA. Después ejecutar `node lab/platform.cjs web` en otra consola. El servidor escucha en 127.0.0.1 y el origen canónico usado en el launcher es `http://localhost:36643`.
 
 ```powershell
-.\node_modules\.bin\electron-builder.cmd --config electron-builder.config.cjs --config.extraMetadata.version=0.3.2 --config.directories.output=dist/regular --win nsis --x64 --publish never
-node -e "require('./scripts/validate-update-artifacts').validateUpdateArtifacts({expectedVersion:'0.3.2',distDir:require('node:path').resolve('dist/regular')})"
-node -e "require('./scripts/smoke-packaged').smokePackaged({expectedVersion:'0.3.2',unpackedDir:require('node:path').resolve('dist/regular/win-unpacked')})"
-.\node_modules\electron\dist\electron.exe ..\..\lab\local-feed.cjs
+$env:NEXT_PUBLIC_SUPABASE_URL = 'http://127.0.0.1:56644'
+$env:NEXT_PUBLIC_SUPABASE_ANON_KEY = node -p "require('./lab/platform.cjs').env.NEXT_PUBLIC_SUPABASE_ANON_KEY"
+npm.cmd run build
 ```
 
-El feed de prueba solo escucha en loopback. Intercepta `quitAndInstall` antes de ejecutar el instalador normal. La versión, nombre, tamaño y SHA-512 de la oferta se comparan con el evento de descarga. electron-updater comprueba los bytes. El caso alterado cambia un byte en tránsito. La prueba de aplazamiento controla el indicador de juego.
-
-**No ejecutar el Setup ordinario sobre la máquina de pruebas.** Registrar el protocolo del usuario afectaría a su instalación. Para los ensayos de NSIS crear copias independientes en `distribution/0.3.0`, `0.3.1` y `0.3.2`. La primera parte del árbol de binarios instalado, excluyendo el desinstalador, sin perfiles. Las otras dos usan exclusivamente la carga 7z extraída de cada Setup tras verificar el SHA-512 con su latest.yml. Renombrar solo en cada copia `High Score League.exe` a `HSL F3 QA 9d287.exe`. Verificar la versión del ejecutable. En el directorio del launcher
+7. Empaquetar desde `local/hsl-local-app`. Usar un destino nuevo. La configuración de QA incorpora únicamente la clave pública local de rol anon. La actualización automática se mantiene inactiva en el candidato local.
 
 ```powershell
-foreach ($v in '0.3.0','0.3.1','0.3.2') {
-    $env:HSL_LAB_VERSION = $v
-    $dir = (Resolve-Path "..\..\..\distribution\$v").Path
-    .\node_modules\.bin\electron-builder.cmd --config ../../lab/install.cjs --win nsis --x64 --prepackaged "$dir" --publish never
-    if ($LASTEXITCODE) {throw 'Fallo de empaquetado'}
-}
+npm.cmd run prepare:package
+.\node_modules\.bin\electron-builder.cmd --config ../../lab/candidate.cjs --config.directories.output=dist/qa3 --win --x64 --dir --publish never
+node -e "require('./scripts/smoke-packaged').smokePackaged({unpackedDir:require('node:path').resolve('dist/qa3/win-unpacked'),expectedName:'High Score League QA',expectedOrigin:'http://localhost:36643',timeoutMs:60000})"
 ```
 
-`install.cjs` selecciona `windows-qa.nsh` expresamente para evitar la inclusión automática de `build/installer.nsh`. Mantener el GUID de QA separado, sin registro del protocolo ni accesos directos. Desde `lab` ejecutar la secuencia siguiente únicamente en un laboratorio nuevo y con el directorio instalado de QA libre. Si una orden falla, investigar antes de continuar.
+## Pruebas y alcance
+
+- En `lab`, `node ordinary.cjs qa3 "Space Invaders" inspect` comprueba el estado sin jugar. Con `manual`, el jugador decide cuándo pulsar Jugar y cierra la ventana al terminar. Para Pac-Man se usa el título de la ficha `"Pac Man"`. `node leaderboard.cjs` contrasta la página SSR autenticada y las filas. `node transition.cjs` usa una semana sintética para comprobar cookies, revisión, revocación y separación de protocolos.
+- `node auth.cjs`, `node matrix.cjs`, `node deadline.cjs`, `node recovery.cjs` y `node process.cjs` ejercitan el entorno local. Los casos de servidor construyen entradas sintéticas y algunos cambian temporalmente la inscripción ficticia. Ejecutarlos sin partidas simultáneas. `node history.cjs` crea dos bases de ensayo nuevas una sola vez en el mismo clúster. Usa 46 filas generadas, recrea el esquema 0035, clona la base y compara los contenidos después de las tres migraciones.
+- `node play.cjs late late` conduce MAME con entradas automáticas tras la demostración. `node play.cjs lost-ack lost4` pierde intencionadamente la respuesta posterior a la inserción. `node ordinary.cjs qa3 "Space Invaders" inspect resume-qa` copia la obligación incierta una sola vez y permite al producto resolverla. `node pac-play.cjs` ejercita Pac-Man. `node verify.cjs` contrasta los perfiles de esta secuencia, sus firmas y acuses, y requiere haber jugado también en ordinary. `node schema.cjs` migra una copia SQLite. Usar destinos nuevos para repetir pruebas.
+- `check-profile.ps1` ejecuta los módulos de los ASAR conservados de F3 y del paquete F4 en Electron, con perfiles de prueba. Hacer `init` y `verify` para cada origen, 0.3.0 y 0.3.1. No equivale a reinstalar NSIS. `node artifacts.cjs` compara los recursos con la biblioteca anterior y los módulos con las fuentes. Se puede indicar otra referencia local mediante `QA_PACK`.
+- Desde `local/hsl-local-app` ejecutar `npm.cmd test`. Para las catorce pruebas de ventanas habilitar la captura en una carpeta nueva y ejecutar en serie en un escritorio interactivo. La ventana oculta puede ralentizar el ensayo de desplazamiento.
 
 ```powershell
-$ErrorActionPreference = 'Stop'
-.\install.ps1 0.3.2
-.\check-profile.ps1 init clean
-.\install.ps1 uninstall
-foreach ($v in '0.3.0','0.3.1') {
-    .\install.ps1 $v
-    .\check-profile.ps1 init $v
-    .\install.ps1 0.3.2
-    .\check-profile.ps1 verify $v
-    .\install.ps1 uninstall
-}
-.\install.ps1 0.3.1
-.\check-profile.ps1 preserved 0.3.1
-.\install.ps1 uninstall
-node resume.cjs
-node verify.cjs
+$env:HSL_RUN_BROWSERWINDOW_TESTS='1'
+$env:HSL_RUN_ALPHA_BROWSERWINDOW_TESTS='1'
+$env:HSL_RUN_ACCOUNT_PROFILE_BROWSERWINDOW='1'
+$env:HSL_LIBRARY_SMOKE_DIR=(New-Item -ItemType Directory -Path (Join-Path $env:TEMP ([guid]::NewGuid().ToString()))).FullName
+node --test --test-reporter=spec --test-concurrency=1 "test/*browserwindow*.test.js"
 ```
 
-Los perfiles incluyen dos cuentas ficticias, sesión de prueba cifrada por safeStorage, preferencias, copia del pack y SQLite pendiente implantada como dato de prueba. Los módulos de lectura proceden del ASAR instalado. `resume.cjs` usa el núcleo de prueba sobre copias de las bases y finalmente el original. Una sola fila debe bastar para las tres recuperaciones. Para auditar las salidas indicar la ruta del pack r2 de referencia en QA_PACK y ejecutar `node artifacts.cjs`. Cerrar el servidor y ejecutar `node postgres.cjs stop`. Mantener todas las carpetas privadas fuera de los commits.
+Si se han usado consolas separadas, cerrar los cuatro servicios y ejecutar `node postgres.cjs stop` desde `lab`. Reservar `run-qa.cjs` para una instalación ya preparada y detenida.

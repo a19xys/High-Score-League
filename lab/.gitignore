@@ -8,5 +8,4 @@
 !/*.md
 !/package.json
 !/package-lock.json
-!/desktop/
 !/windows-qa.nsh

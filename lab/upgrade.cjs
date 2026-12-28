@@ -5,12 +5,20 @@ const fs = require('node:fs'),
   assert = require('node:assert/strict');
 const { randomUUID, createHash } = require('node:crypto');
 const { DatabaseSync } = require('node:sqlite');
-const [mode, source] = process.argv.slice(2);
+const [mode, source] = process.argv.slice(-2);
 assert.ok(['0.3.0', '0.3.1', 'clean'].includes(source));
-const root = path.resolve(__dirname, '../../distribution');
+const root = path.join(__dirname, 'runs', 'upgrade');
 const home = path.join(root, 'profiles', source),
   cfg = { userDataDir: home };
-const bundle = path.join(root, 'installed/resources/app.asar');
+const bundle =
+  mode === 'init' && source !== 'clean'
+    ? path.resolve(
+        __dirname,
+        '../../../COMPETITION-INTEGRITY-IMPLEMENTATION-F3-1/distribution',
+        source,
+        'resources/app.asar',
+      )
+    : path.join(__dirname, '../local/hsl-local-app/dist/qa3/win-unpacked/resources/app.asar');
 const version = require(path.join(bundle, 'package.json')).version;
 const accounts = require(path.join(bundle, 'src/account-store'));
 const prefs = require(path.join(bundle, 'src/library-preferences'));
@@ -26,6 +34,38 @@ app.setPath('sessionData', home);
 app.disableHardwareAcceleration();
 async function run() {
   const initial = mode === 'init';
+  const webBaseUrl = 'http://localhost:36643';
+  const { createWeekCapabilitiesService } = require(path.join(bundle, 'src/week-capabilities-service'));
+  const weekId = '7e8576e0-cab6-495c-9030-8e405d31dcad';
+  const deployment = { apiVersion: 1, build: 'unknown', environment: 'production' };
+  const service = createWeekCapabilitiesService({
+    userDataDir: home,
+    fetchImpl: async (url, init) => {
+      assert.equal(new URL(url).origin, webBaseUrl);
+      const r = await fetch(url, { ...init, redirect: 'error' });
+      console.log('actual response', version, (await r.clone().json()).results[0].publicState);
+      return r;
+    },
+    getConnectivityState: () => ({ deployment, reachability: 'connected', reachabilityGeneration: 1 }),
+  });
+  try {
+    await service.initialize();
+    service.updateContext({ packs: [{ weekId }], webBaseUrl });
+    const result = await service.ensureFreshCapability(weekId);
+    console.log(
+      'preflight',
+      version,
+      result.ok,
+      result.reason,
+      result.capability?.publicState,
+      result.capability?.canPlayCompetition,
+    );
+    assert.ok(result.ok);
+    assert.equal(result.capability.canPlayCompetition, version === '0.3.2');
+    assert.equal(result.capability.publicState, version === '0.3.2' ? 'active' : 'inactive');
+  } finally {
+    service.stop();
+  }
   assert.equal(version, (initial || mode === 'preserved') && source !== 'clean' ? source : '0.3.2');
   assert.ok(safeStorage.isEncryptionAvailable());
   const provider = {
@@ -61,7 +101,7 @@ async function run() {
       session: { access_token: randomUUID(), refresh_token: randomUUID() },
     });
     if (proof) await proof.writePackProvenanceReceipt(cfg, receipt);
-    fs.copyFileSync(path.join(__dirname, 'runs/offline1/attempts.sqlite'), queue, fs.constants.COPYFILE_EXCL);
+    fs.copyFileSync(path.join(__dirname, 'runs/lost4/attempts.sqlite'), queue, fs.constants.COPYFILE_EXCL);
     fs.writeFileSync(path.join(home, 'expected.json'), JSON.stringify([sum(file), sum(queue)]), {
       flag: 'wx',
     });

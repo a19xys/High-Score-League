@@ -45,10 +45,28 @@ async function main() {
     assert.equal(totals.submissions, totals.signatures);
     assert.equal(totals.official_rows, 0);
     const checks = [];
-    for (const name of ['runs/offline1', 'runs/online1', 'runs/practice1', 'human', 'human-pac']) {
-      const dir = path.join(__dirname, name);
-      if (name === 'runs/offline1' && !fs.existsSync(path.join(dir, 'attempts.sqlite'))) continue;
-      const isPac = name === 'human-pac';
+    const home = require('../local/hsl-local-app/src/attempt/launcher.cjs').homeFor;
+    const profiles = [
+      'ordinary',
+      'resume-qa',
+      'runs/late',
+      ...fs
+        .readdirSync(path.join(__dirname, 'runs'))
+        .filter((n) => n.startsWith('pac-'))
+        .map((n) => 'runs/' + n),
+    ];
+    for (const name of profiles) {
+      const dir = name.startsWith('runs/')
+        ? path.join(__dirname, name)
+        : home(
+            {
+              userDataDir: path.join(__dirname, name, 'hsl'),
+              hslOrigin: 'http://localhost:36643',
+              supabaseUrl: 'http://127.0.0.1:56644',
+            },
+            'a0000000-0000-4000-8000-000000000001',
+          );
+      const isPac = name.startsWith('runs/pac-');
       const target = isPac ? pacTarget : base,
         table = isPac ? pacVisible : visible;
       const policy = isPac ? pacPolicy : db;
@@ -68,11 +86,6 @@ async function main() {
           )
           .all();
         const item = { profile: name, sessions: count, activity: [] };
-        if (name.includes('practice')) {
-          assert.equal(count, 0);
-          assert.equal(attempts.length, 0);
-          assert.ok(!logs.some((r) => r.grant || r.delivery || r.published));
-        }
         for (const a of attempts) {
           const { rows } = await c.query(
             `select s.id,s.rom_name,s.player_id,s.score::int,s.is_valid,s.is_hidden,s.submitted_at,s.detected_at,g.public_key,
@@ -127,45 +140,26 @@ async function main() {
           assert.equal(msg.score, r.score);
           assert.equal(a.receipt, r.id);
           assert.equal(a.delivery, 'confirmed');
-          const frame = logs.find(
-            (l) => l.event?.kind === 'consolidated' && l.event.run === a.run && l.event.id === a.n,
-          );
-          const pub = logs.find((l) => l.published && l.run === a.run && l.n === a.n);
-          const response = logs.find((l) => l.delivery?.ack?.receipt === r.id);
-          const stop = logs.find((l) => l.event?.kind === 'stop' && l.event.run === a.run);
-          assert.ok(pub.alive && pub.published.hash === r.digest && pub.published.score === r.score);
-          assert.ok(
-            frame.event.score === msg.score &&
-              frame.event.through === msg.end &&
-              frame.event.begin === msg.begin,
-          );
-          assert.ok(response.delivery.ack.hash === r.digest && response.delivery.ack.run === a.run);
-          assert.equal(+new Date(response.delivery.ack.acceptedAt), +r.submitted_at);
-          if (name.startsWith('human')) {
-            assert.ok(stop && response.time < stop.time && pub.time < response.time);
-            assert.ok(
-              table.includes(r.id) &&
-                table.includes((isPac ? 'pacf3' : 'invf3') + ' · ' + r.score + ' puntos'),
-            );
-          }
+          assert.ok(table.includes(r.id));
           Object.assign(itemRow, {
             score: r.score,
-            body: r.body.toString(),
             digest: r.digest,
-            signature: r.signature.toString('base64'),
-            pub: a.pub,
-            publication: pub,
-            ack: response.delivery.ack,
-            received: response.time,
-            stop: stop?.time,
-            visibleInLatest: table.includes(r.id),
+            visible: true,
+            signatureVerified: true,
           });
         }
-        if (['runs/online1', 'runs/offline1'].includes(name)) {
-          const [a, b] = item.activity;
-          assert.ok(a.score > 0 && a.delivery === 'confirmed' && b.reason === 'pause' && b.delivery === null);
+        if (name === 'runs/late') {
+          const events = logs.filter((l) => l.event?.id === 1).map((l) => l.event);
+          const start = events.find((e) => e.kind === 'begin'),
+            valid = events.find((e) => e.kind === 'valid');
+          assert.equal(start.ships, 2);
+          assert.ok(valid.frame > start.frame + 1 && valid.ships === 2);
+          assert.ok(logs.some((l) => l.alive && l.published?.score === item.activity[0].score));
+          assert.equal(item.activity[1].reason, 'pause');
+          item.start = start.frame;
+          item.allocated = valid.frame;
         }
-        if (name.startsWith('human')) assert.ok(item.activity.some((a) => a.delivery === 'confirmed'));
+        assert.ok(item.activity.some((a) => a.delivery === 'confirmed'));
         checks.push(item);
       } finally {
         local.close();

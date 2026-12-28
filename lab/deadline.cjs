@@ -1,8 +1,9 @@
 /* Protocol tests on isolated artificial weeks. The DB clock is never changed.
    A dated session fixture stands in for a grant opened 25 hours ago. */
-const { assert, connect, identity, fixture, packet, submit, moderate, ranking, wait } = require('./api.cjs');
+const { assert, connect, identity, fixture, packet, submit, moderate, wait } = require('./api.cjs');
 const player = 'a0000000-0000-4000-8000-000000000001';
 async function main() {
+  const asPlayer = await require('./transition.cjs').login('player');
   const c = await connect();
   const query = (sql, args) => c.query(sql, args);
   const row = async (...args) => (await query(...args)).rows[0];
@@ -10,14 +11,23 @@ async function main() {
     const f = await fixture(c),
       x = identity(f),
       req = x.request;
+    // Keep this closed week visible, outside the artificial future weeks of the race tests.
+    const { id: season } = await row(
+      "insert into public.seasons(name,slug,status,starts_at,ends_at) values ('QA cierre',$1,'active',now()-interval '2 days',now()+interval '1 day') returning id",
+      ['qa-' + f.week],
+    );
+    await query('insert into public.season_memberships(season_id,player_id) values ($1,$2)', [
+      season,
+      player,
+    ]);
     const p = await row('select policy_fingerprint from public.week_competition_policies where week_id=$1', [
       f.week,
     ]);
     await query(
-      `update public.weeks set status='closed',public_start_at=now()-interval '30 hours',
+      `update public.weeks set season_id=$2,week_number=1,status='closed',public_start_at=now()-interval '30 hours',
     public_freeze_at=now()-interval '26 hours',final_deadline_at=date_trunc('milliseconds',now()+interval '4 seconds'-interval '24 hours')
     where id=$1`,
-      [f.week],
+      [f.week, season],
     );
     const data = await row(
       `insert into hsl_attempt.sessions(request_id,player_id,week_id,pack_id,manifest,policy,profile,public_key,issued,until_at,deliver_by,hide_at)
@@ -42,7 +52,16 @@ async function main() {
       [first.receipt],
     );
     assert.ok(stored.is_hidden && stored.frozen_at);
-    assert.ok((await ranking(f.week)).includes(first.receipt));
+    // A final-stretch row stays marked hidden, but becomes visible after the close.
+    const response = await asPlayer('/weeks/' + f.week);
+    assert.equal(response.status, 200);
+    const page = (await response.text())
+      .replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, '')
+      .replace(/<style\b[^>]*>[\s\S]*?<\/style>/gi, '')
+      .replace(/<[^>]+>/g, ' ')
+      .replace(/\s+/g, ' ');
+    console.log('SSR after closure', page.slice(-360));
+    assert.match(page, /jugadorf2\s+100\b/i);
     assert.equal((await moderate(first.receipt, { operation: 'review' })).status, 200);
     const ratify = () => query("update public.weeks set status='published' where id=$1", [f.week]);
     await assert.rejects(ratify(), /DELIVERY_WINDOW/);
