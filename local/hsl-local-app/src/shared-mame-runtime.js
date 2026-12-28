@@ -128,9 +128,10 @@ function inspectBundledMameRuntime(productRuntime = getProductRuntime(), manifes
   const runtimeRoot = productRuntime.resourcesPath
     ? path.join(productRuntime.resourcesPath, "mame", manifest.version)
     : null;
-  const executablePath = runtimeRoot ? path.join(runtimeRoot, "mame.exe") : null;
+  const binary = process.platform === "win32" ? "mame.exe" : "mame";
+  const executablePath = runtimeRoot ? path.join(runtimeRoot, binary) : null;
   const required = [
-    ["file", "mame.exe"],
+    ["file", binary],
     ["file", path.join("plugins", "boot.lua")],
     ["file", PRODUCT_RUNTIME_INTEGRITY_FILENAME],
     ["file", path.join("bgfx", "chains", "crt-geom.json")],

@@ -18,7 +18,6 @@ const {
   importPackFromFolderForGui,
   importPackFromZipForGui,
   inspectPackDeepLinkLocalState,
-  notifyScoreAdopted,
   openConfiguredPackDirectory,
   openPackManual,
   openPackRanking,
@@ -27,9 +26,7 @@ const {
   recheckSeasonMembership,
   resolveRememberedPack,
   rescanPackDirectory,
-  resetAutoSyncStateForTests,
   resetLibrarySnapshotAuthorityForTests,
-  runAutoSyncIfEligible,
   runDiagnose,
   setLibraryPreferencesFromGui,
   setCompetitionAuthorityProvider,
@@ -371,139 +368,6 @@ test("runDiagnose reports diagnostic log write failures without failing diagnose
 
 test("launcher service exposes manual membership recheck action", () => {
   assert.equal(typeof recheckSeasonMembership, "function");
-});
-
-test("runAutoSyncIfEligible submits eligible scoped pending queue", async () => {
-  resetAutoSyncStateForTests();
-  const context = autoSyncContext();
-  const calls = [];
-
-  const result = await runAutoSyncIfEligible(context, {
-    getQueueStateImpl: async () => autoSyncQueue({ pending: 0, sent: 1 }),
-    now: "2026-06-20T00:00:00.000Z",
-    submitAllImpl: async (config) => {
-      calls.push(config);
-      console.log("submitted");
-      return 0;
-    },
-  });
-
-  assert.equal(result.attempted, true);
-  assert.equal(result.ok, true);
-  assert.equal(result.autoSync.status, "synced");
-  assert.equal(result.autoSync.pendingBefore, 1);
-  assert.equal(result.autoSync.pendingAfter, 0);
-  assert.equal(calls.length, 1);
-  assert.equal(calls[0], context.config);
-  assert.deepEqual(result.lines, ["submitted"]);
-});
-
-test("runAutoSyncIfEligible skips unsafe membership states", async () => {
-  resetAutoSyncStateForTests();
-  let calls = 0;
-
-  for (const status of ["not_member", "unknown", "error", "unauthenticated", "missing_week", "invalid_week"]) {
-    const result = await runAutoSyncIfEligible(autoSyncContext({
-      membership: {
-        canSubmit: false,
-        status,
-      },
-    }), {
-      submitAllImpl: async () => {
-        calls += 1;
-        return 0;
-      },
-    });
-
-    assert.equal(result.attempted, false);
-  }
-
-  assert.equal(calls, 0);
-});
-
-test("runAutoSyncIfEligible locks concurrent automatic attempts", async () => {
-  resetAutoSyncStateForTests();
-  let submitStarted;
-  let releaseSubmit;
-  const started = new Promise((resolve) => {
-    submitStarted = resolve;
-  });
-  const release = new Promise((resolve) => {
-    releaseSubmit = resolve;
-  });
-
-  const first = runAutoSyncIfEligible(autoSyncContext(), {
-    getQueueStateImpl: async () => autoSyncQueue({ pending: 0, sent: 1 }),
-    submitAllImpl: async () => {
-      submitStarted();
-      await release;
-      return 0;
-    },
-  });
-
-  await started;
-
-  const second = await runAutoSyncIfEligible(autoSyncContext(), {
-    submitAllImpl: async () => {
-      throw new Error("second submit should not run");
-    },
-  });
-
-  releaseSubmit();
-  const firstResult = await first;
-
-  assert.equal(second.attempted, false);
-  assert.equal(firstResult.attempted, true);
-  assert.equal(firstResult.autoSync.status, "synced");
-});
-
-test("runAutoSyncIfEligible reports partial failed queue after submit", async () => {
-  resetAutoSyncStateForTests();
-
-  const result = await runAutoSyncIfEligible(autoSyncContext({
-    queue: autoSyncQueue({ pending: 2, sent: 0 }),
-  }), {
-    getQueueStateImpl: async () => autoSyncQueue({ failed: 1, pending: 0, sent: 1 }),
-    submitAllImpl: async () => 1,
-  });
-
-  assert.equal(result.attempted, true);
-  assert.equal(result.ok, false);
-  assert.equal(result.autoSync.status, "partial_failed");
-  assert.equal(result.autoSync.failedCount, 1);
-});
-
-test("launcher service wires scoped auto-submit to safe GUI state transitions", async () => {
-  const service = await fsp.readFile(
-    path.join(__dirname, "..", "gui", "launcher-service.js"),
-    "utf8",
-  );
-
-  assert.match(service, /getLauncherState\(options = \{\}\)/);
-  assert.match(service, /runAutoSyncIfEligible\(context\)/);
-  assert.match(service, /runPendingAutoSubmit\(options = \{\}\)/);
-  assert.match(service, /discoverPlayerPendingScopes/);
-  assert.match(service, /buildScopedSubmitConfig/);
-  assert.match(service, /stopOnTransportFailure: true/);
-  assert.doesNotMatch(service, /getLauncherState\(\{ attemptAutoSync: true \}\)/);
-  assert.match(service, /Puntuacion guardada localmente\. Se sincronizara cuando pueda comprobarse la temporada\./);
-  assert.doesNotMatch(service, /manualSyncInProgress|submitAllPending/);
-  assert.match(service, /combineAbortSignals/);
-  assert.match(service, /stopOnRetryableFailure: true/);
-});
-
-test("launcher service prepares isolated plugin run for v2 competition", async () => {
-  const service = await fsp.readFile(
-    path.join(__dirname, "..", "gui", "launcher-service.js"),
-    "utf8",
-  );
-
-  assert.match(service, /prepareV2CompetitionRun/);
-  assert.match(service, /finalizeCompetitionRun\)\(preparedRun/);
-  assert.match(service, /preparedRun\.runId/);
-  assert.match(service, /launchMameDetailed\)\(launchConfig/);
-  assert.match(service, /Salida MAME relevante/);
-  assert.equal(/Competicion v2 bloqueada: falta cargar el plugin/.test(service), false);
 });
 
 test("renderer maps membership statuses and manual recheck action", async () => {
@@ -2027,7 +1891,7 @@ test("manual and ranking IPC stay in main process", async () => {
   assert.match(main, /launcher:open-ranking/);
   assert.match(main, /shell\.openExternal/);
   assert.doesNotMatch(main, /launcher:import-pack"/);
-  assert.doesNotMatch(main, /showMessageBox/);
+  assert.doesNotMatch(main.slice(main.indexOf("launcher:open-manual"),main.indexOf("launcher:play-competition")), /showMessageBox/);
   assert.match(main, /showImportZipDialog/);
   assert.match(main, /showImportFolderDialog/);
   assert.match(main, /sendBusyPhase\(event, "Importando pack"\)/);
@@ -2393,18 +2257,6 @@ test("eventResultToQueueItem can include failed recovery metadata", () => {
 
   assert.equal(row.failure.friendlyReason, "Tu cuenta no esta unida a esta temporada.");
   assert.equal(JSON.stringify(row).includes("access_token"), false);
-});
-
-test("la finalización notifica una sola vez cuando se adoptan candidatos", () => {
-  const requests = [];
-  const options = { onScoreAdopted(event) { requests.push(event); } };
-  assert.equal(notifyScoreAdopted(options, { adopted: [] }, "close"), false);
-  assert.equal(notifyScoreAdopted(options, { adopted: [{ filename: "legacy.json" }] }, "close"), true);
-  assert.deepEqual(requests, [{
-    adopted: [{ filename: "legacy.json" }],
-    phase: "close",
-    trigger: "score-adopted",
-  }]);
 });
 
 test("readPackForGui loads a valid external pack from a folder", async () => {

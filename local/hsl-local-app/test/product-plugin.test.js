@@ -30,9 +30,9 @@ async function createSourcePlugin(root) {
   await writeFile(path.join(sourceDir, "plugin.json"), "{\"plugin\":\"hsl-score\"}");
   await writeFile(path.join(sourceDir, "config.example.lua"), "example");
   await writeFile(path.join(sourceDir, "config.lua"), "local config");
-  await writeFile(path.join(sourceDir, "core", "writer.lua"), "writer");
+  await writeFile(path.join(sourceDir, "core", "attempt.lua"), "writer");
   await writeFile(path.join(sourceDir, "core", "nested", "helper.lua"), "helper");
-  await writeFile(path.join(sourceDir, "games", "invaders.lua"), "game");
+  await writeFile(path.join(sourceDir, "games", "invaders-game-mode-final-v1.lua"), "game");
   await writeFile(path.join(sourceDir, "events", "pending", "score.json"), "{}");
   await writeFile(path.join(sourceDir, "events", "failed", "score.txt"), "failed");
 
@@ -55,10 +55,10 @@ test("listPluginFilesToCopy includes only versioned plugin source files", async 
 
     assert.ok(files.includes("init.lua"));
     assert.ok(files.includes("plugin.json"));
-    assert.ok(files.includes("config.example.lua"));
-    assert.ok(files.includes(path.join("core", "writer.lua")));
+    assert.equal(files.includes("config.example.lua"), false);
+    assert.ok(files.includes(path.join("core", "attempt.lua")));
     assert.ok(files.includes(path.join("core", "nested", "helper.lua")));
-    assert.ok(files.includes(path.join("games", "invaders.lua")));
+    assert.ok(files.includes(path.join("games", "invaders-game-mode-final-v1.lua")));
     assert.equal(files.includes("config.lua"), false);
     assert.equal(files.includes(path.join("events", "pending", "score.json")), false);
     assert.equal(files.includes(path.join("events", "failed", "score.txt")), false);

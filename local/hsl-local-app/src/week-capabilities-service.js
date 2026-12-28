@@ -158,7 +158,7 @@ function createWeekCapabilitiesService(options = {}) {
 
     const usableForCompetition = capability.conclusive === true
       && publicState === "active"
-      && (currentAuthority || authorityState === "offline-durable");
+      && capability.attemptProtocol === 1 && currentAuthority;
     return {
       ...capability,
       ageMs,
@@ -343,7 +343,7 @@ function createWeekCapabilitiesService(options = {}) {
       const publishedPackKnown = Object.hasOwn(result, "publishedPackId")
         && (result.publishedPackId === null || isRemotePackId(result.publishedPackId));
       return {
-        canPlayCompetition: result.publicState === "active",
+        attemptProtocol: result.attemptProtocol === 1 && result.canPlayCompetition === true ? 1 : null,
         checkedAt: new Date(now()).toISOString(),
         conclusive: true,
         derivedStatus: result.derivedStatus || null,
@@ -475,7 +475,7 @@ function createWeekCapabilitiesService(options = {}) {
           const response = await options.fetchImpl(endpoint, {
             body: JSON.stringify({ version: WEEK_CAPABILITIES_CONTRACT_VERSION, requests }),
             cache: "no-store",
-            headers: { "content-type": "application/json" },
+            headers: { "content-type": "application/json", "x-hsl-attempt-protocol": "1" },
             method: "POST",
             redirect: "manual",
             signal: activeController.signal,

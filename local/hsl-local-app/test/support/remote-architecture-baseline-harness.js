@@ -2,7 +2,7 @@ const { createAccountProfileSync } = require("../../src/account-profile-sync");
 const { createConnectivityService, isCommittedConnected } = require("../../src/connectivity-service");
 const { createMembershipStartupCoordinator } = require("../../src/membership-startup-coordinator");
 const { createNetworkTopologyMonitor } = require("../../src/network-topology-monitor");
-const { createPendingAutoSubmitCoordinator } = require("../../src/pending-auto-submit-coordinator");
+
 const { createPlayTimeSyncService } = require("../../src/playtime-sync-service");
 const { createPresenceService } = require("../../src/presence-service");
 const { createRankingCapabilitiesService } = require("../../src/ranking-capabilities-service");
@@ -393,24 +393,9 @@ async function createBaselineSystem(options = {}) {
     reserveRevision: (() => { let revision = 0; return () => ++revision; })(),
     setTimeout: clock.setTimeout,
   });
-  const autoSubmit = createPendingAutoSubmitCoordinator({
-    autoScheduleSessionRetry: true,
-    clearTimeoutImpl: clock.clearTimeout,
-    inspect: async () => ({
-      accountContexts: [],
-      connection: connection(),
-      index: { revision: "empty-queue", totals: { pending: 0 } },
-      playerKey: "player-a",
-      session: { hasSession: true, userId: "user-a" },
-      sessionIdentities: [{ sessionRevision: 1, userId: "user-a" }],
-      sessionRevision: 1,
-      userId: "user-a",
-      webBaseUrl: HSL_ORIGIN,
-    }),
-    now: clock.now,
-    run: async () => { throw new Error("empty baseline queue must not run"); },
-    setTimeoutImpl: clock.setTimeout,
-  });
+  // The baseline has no SQLite file. Resume must have no network cost.
+  const autoSubmit = require('../../src/attempt/launcher.cjs').createAttemptService();
+  const resumeAttempts = () => autoSubmit.resume({hslOrigin:HSL_ORIGIN},[]);
   const topology = createNetworkTopologyMonitor({
     clearInterval: clock.clearInterval,
     networkInterfaces: () => topologyInterfaces,
@@ -448,7 +433,7 @@ async function createBaselineSystem(options = {}) {
     week.refresh(becameConnected ? "connectivity-restored" : "connectivity-confirmed", { force: becameConnected }).catch(() => {});
     if (becameConnected) {
       addLogical(logical, "autoSubmitRequest");
-      autoSubmit.request(state.source === "startup" ? "startup" : "connectivity-restored").catch(() => {});
+      resumeAttempts().catch(() => {});
     }
   });
 
@@ -467,11 +452,11 @@ async function createBaselineSystem(options = {}) {
   addLogical(logical, "weekRefresh");
   week.refresh("launcher-state").catch(() => {});
   addLogical(logical, "autoSubmitRequest");
-  autoSubmit.request("state-ready").catch(() => {});
+  resumeAttempts().catch(() => {});
   const maintenanceTimer = clock.setInterval(() => {
     addLogical(logical, "sessionMaintenance");
     addLogical(logical, "autoSubmitRequest");
-    return autoSubmit.request("session-maintenance");
+    return resumeAttempts();
   }, 60_000);
 
   async function settle() {
@@ -506,7 +491,7 @@ async function createBaselineSystem(options = {}) {
       remote: recorder.counts(),
       requests: recorder.list(),
       state: {
-        autoSubmit: autoSubmit.getDiagnostics(),
+
         connectivity: connectivity.getDiagnostics(),
         membership: membership.getDiagnostics(),
         presence: presence.getDiagnostics(),
@@ -521,7 +506,7 @@ async function createBaselineSystem(options = {}) {
     clock.clearInterval(maintenanceTimer);
     removeConnectivityListener();
     membership.shutdown("shutdown");
-    autoSubmit.shutdown("shutdown");
+    autoSubmit.stop();
     profile.shutdown();
     playtime.shutdown();
     ranking.stop();
@@ -621,7 +606,7 @@ async function measureResume() {
   system.presence.setSuspended(true);
   system.profile.cancel("suspend");
   system.membership.invalidate("suspend");
-  system.autoSubmit.cancelCurrentRun("suspend");
+  system.autoSubmit.suspend();
   system.topology.stop();
   system.connectivity.setActivity("suspended", "suspend");
   await system.clock.advanceBy(2 * 60 * 1000);
@@ -632,7 +617,7 @@ async function measureResume() {
   system.membership.resume("resume");
   system.topology.start();
   addLogical(system.logical, "autoSubmitRequest");
-  system.autoSubmit.resume("resume").catch(() => {});
+  system.autoSubmit.resume({},[]).catch(() => {});
   addLogical(system.logical, "connectivityRefresh");
   const recovery = system.connectivity.signalPossibleRecovery("resume");
   await system.clock.advanceBy(system.connectivity.config.positiveSignalDebounceMs);

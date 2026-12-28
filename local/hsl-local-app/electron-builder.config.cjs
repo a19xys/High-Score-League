@@ -12,13 +12,13 @@ module.exports = {
   appId: "com.highscoreleague.launcher",
   productName: "High Score League",
   asar: true,
+  asarUnpack: ["src/attempt/store.cjs"],
   directories: {
     output: "dist",
   },
   files: [
     "gui/**/*",
     "src/**/*",
-    "!src/attempt{,/**/*}",
     "app.js",
     "mame-runtime-manifest.json",
     "package.json",

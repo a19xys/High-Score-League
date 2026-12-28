@@ -10,20 +10,8 @@ const {
   resolveMameState,
 } = require("./mame-runtime-state");
 const { isMameVersionCompatible } = require("./mame-version");
-const {
-  createRunInputMonitor,
-  materializeCompetitionCfgSeed,
-  verifyRunInputs,
-  verifyRunInputsAfterClose,
-  verifyCompetitionCfgMaterialization,
-  writeMameExitRecord,
-} = require("./run-input-integrity");
-const { createCompetitionOutputMonitor } = require("./competition-output-monitor");
-const { writeCompetitionAppCloseSeal } = require("./competition-close-seal");
-
-const DEFAULT_PLUGIN_NAME = "hsl-score";
 const DEFAULT_LAUNCH_ARGS = ["-skip_gameinfo"];
-const MODES = new Set(["competition", "practice"]);
+const MODES = new Set(["practice"]);
 const OUTPUT_TAIL_LIMIT = 200;
 
 function assertSharedMameRuntimeConfig(config) {
@@ -140,7 +128,7 @@ function addPackV2ResourceArgs(args, config, mode, mameRoot) {
       "-languagepath", path.join(mameRoot, "language"),
       "-fontpath", mameRoot,
     );
-    if (mode !== "competition") args.push("-ctrlrpath", path.join(mameRoot, "ctrlr"));
+    args.push("-ctrlrpath", path.join(mameRoot, "ctrlr"));
   }
 }
 
@@ -152,15 +140,8 @@ function addDefaultLaunchArgs(args) {
   }
 }
 
-function buildPluginSearchPath(runPluginSearchDir) {
-  if (typeof runPluginSearchDir !== "string" || !runPluginSearchDir.trim()) {
-    throw new Error("Competicion v2 requiere un pluginspath aislado para el run.");
-  }
-
-  return runPluginSearchDir;
-}
-
 function buildMameArgs(config, rom, mode) {
+  if (mode === "competition") throw new Error("Competición requiere una autorización por intento desde Jugar.");
   if (!MODES.has(mode)) throw new Error("Modo de MAME desconocido: " + mode);
   if (config.pack?.packVersion !== 2 || config.pack.contract?.version !== 2 ||
       config.pack.errors?.length || config.packErrors?.length) {
@@ -170,83 +151,24 @@ function buildMameArgs(config, rom, mode) {
 
   const launch = resolveLaunchRom(rom);
   const args = [launch.rom];
-  const pluginName = config.pack?.contract?.capture?.pluginName || DEFAULT_PLUGIN_NAME;
   const command = config.sharedMameRuntime.mameExecutablePath.trim();
   const mameRoot = config.sharedMameRuntime.runtimeRoot || path.dirname(command);
-  const run = mode === "competition" ? config.v2PluginRun : null;
-  if (mode === "competition" && run?.launchPlan) {
-    const sealed = run.launchPlan;
-    if (sealed.version !== 1 || sealed.mode !== "competition" || sealed.rom !== launch.rom
-        || !Array.isArray(sealed.args) || typeof sealed.command !== "string" || typeof sealed.cwd !== "string"
-        || !sealed.environmentOverrides || typeof sealed.environmentOverrides !== "object"
-        || Array.isArray(sealed.environmentOverrides)) {
-      throw new Error("El launch plan sellado es invalido.");
-    }
-    return {
-      ...sealed,
-      args: [...sealed.args],
-      game: launch.game,
-      mameRoot,
-      mutableDirectories: { ...sealed.mutableDirectories },
-      v2PluginRun: run,
-    };
-  }
-  const mutableDirectories = resolveMameState(config, { runRoot: run?.runRoot || null });
+  const mutableDirectories = resolveMameState(config);
   const mame = config.pack?.contract?.mame || {};
   const profile = getPackV2ModeProfile(config, mode);
-  const cfgDirectory = mode === "competition" ? mutableDirectories.cfg : profile.cfgDir || mame.cfgDir || mutableDirectories.cfg;
+  const cfgDirectory = profile.cfgDir || mame.cfgDir || mutableDirectories.cfg;
 
   addDefaultLaunchArgs(args);
   addPackV2ResourceArgs(args, config, mode, mameRoot);
   args.push(...buildMameMutableArgs(mutableDirectories, cfgDirectory));
 
-  if (mode === "competition") {
-    if (!run?.runRoot || !run?.pluginSearchDir || !run?.stagingCandidatesDir || run.pluginName !== pluginName) {
-      throw new Error("Competicion v2 requiere preparar plugin/adaptador aislado antes de lanzar MAME.");
-    }
-
-    const guard = run.integrity;
-    if (!guard || guard.version !== 2 || guard.guardVersion !== 2 || guard.mameVersion !== guard.observedMameVersion) {
-      throw new Error("Competicion v2 requiere una verificacion local de evidence/guard v2 y MAME exacto antes de lanzar.");
-    }
-
-    args.push(
-      "-ctrlrpath", run.ctrlrDir,
-      "-ctrlr", run.controllerName,
-      "-norewind",
-      "-noautosave",
-      "-nocheat",
-      "-noconsole",
-      "-nohttp",
-      "-throttle",
-      "-speed", "1",
-      "-norefreshspeed",
-      "-nosyncrefresh",
-      "-pluginspath",
-      buildPluginSearchPath(run.pluginSearchDir),
-      "-plugins",
-      "-plugin",
-      pluginName
-    );
-  } else {
-    args.push("-noplugins");
-  }
-
+  args.push("-noplugins");
   const effectiveMutableDirectories = { ...mutableDirectories, cfg: cfgDirectory };
   for (const [name, directory] of Object.entries(effectiveMutableDirectories)) {
     if (pathIsInside(directory, mameRoot)) {
       throw new Error(`La ruta mutable MAME ${name} no puede estar dentro del runtime instalado.`);
     }
   }
-  if (mode === "competition") {
-    const packRoot = config.pack?.packRoot;
-    const practiceStateRoot = path.join(config.userDataDir, "runtime", "mame", "state");
-    for (const [name, directory] of Object.entries(effectiveMutableDirectories)) {
-      if (packRoot && pathIsInside(directory, packRoot)) throw new Error(`La ruta mutable MAME ${name} de Competicion no puede estar dentro del pack.`);
-      if (pathIsInside(directory, practiceStateRoot)) throw new Error(`La ruta mutable MAME ${name} de Competicion no puede reutilizar el estado de Practica.`);
-    }
-  }
-
   return {
     args,
     command,
@@ -255,10 +177,8 @@ function buildMameArgs(config, rom, mode) {
     mameRoot,
     mode,
     mutableDirectories: effectiveMutableDirectories,
-    pluginName,
     rom: launch.rom,
     runtime: config.sharedMameRuntime.source || "external/dev",
-    v2PluginRun: config.v2PluginRun || null,
   };
 }
 
@@ -267,15 +187,10 @@ function printLaunchSummary(launch) {
   console.log("");
   console.log("Lanzando MAME");
   console.log("=============");
-  console.log(`Modo: ${launch.mode === "competition" ? "competicion" : "practica"}`);
+  console.log(`Modo: ${launch.mode}`);
   console.log(`ROM: ${launch.rom}`);
 
-  if (launch.mode === "competition") {
-    console.log(`Plugin: ${launch.pluginName} activado explicitamente`);
-  } else {
-    console.log("Plugins: desactivados explicitamente para practica");
-  }
-
+  console.log("Plugins: desactivados para práctica");
   console.log(`Ejecutable: ${launch.command}`);
   console.log(`Working dir: ${launch.cwd}`);
   console.log(`Args: ${launch.args.join(" ")}`);
@@ -293,12 +208,6 @@ function printLaunchSummary(launch) {
 
   if (["bundled", "external/dev"].includes(launch.runtime)) {
     console.log(`Runtime: ${launch.runtime === "bundled" ? "MAME bundled" : "MAME externo de desarrollo"}`);
-  }
-
-  if (launch.v2PluginRun) {
-    console.log(`Run v2: ${launch.v2PluginRun.runId || launch.v2PluginRun.runRoot}`);
-    console.log(`Pluginpath v2: ${buildPluginSearchPath(launch.v2PluginRun.pluginSearchDir)}`);
-    console.log(`Candidates v2: ${launch.v2PluginRun.stagingCandidatesDir}`);
   }
 
   console.log("");
@@ -320,28 +229,6 @@ function assertLaunchResources(config, launch) {
     throw new Error(`Falta la ROM necesaria: ${config.pack?.contract?.mame?.romPath || "roms"}/${launch.rom}.zip.`);
   }
 
-  if (launch.mode === "competition") {
-    const run = config.v2PluginRun;
-
-    if (!run?.launchPlan) throw new Error("Falta el plan sellado de Competición protegida.");
-    if (!run?.runRoot || !fs.existsSync(run.runRoot) || !fs.statSync(run.runRoot).isDirectory()) {
-      throw new Error("No encuentro el run preparado para competicion v2.");
-    }
-
-    if (!run?.pluginSearchDir || !fs.existsSync(run.pluginSearchDir) || !fs.statSync(run.pluginSearchDir).isDirectory()) {
-      throw new Error("No encuentro el plugin preparado para competicion v2.");
-    }
-
-    const runPluginBoot = run.pluginBootstrapPath || path.join(run.pluginSearchDir, "boot.lua");
-
-    if (!fs.existsSync(runPluginBoot) || !fs.statSync(runPluginBoot).isFile()) {
-      throw new Error("No encuentro boot.lua en el workspace aislado de competicion v2.");
-    }
-
-    if (!run?.stagingCandidatesDir || !fs.existsSync(run.stagingCandidatesDir) || !fs.statSync(run.stagingCandidatesDir).isDirectory()) {
-      throw new Error("No encuentro el directorio aislado de candidates para competicion v2.");
-    }
-  }
 }
 
 function attachProcessLifecycle(child, lifecycle, resolve, reject, resultFactory) {
@@ -378,69 +265,16 @@ function spawnOptionsForLaunch(launch, stdio) {
   return options;
 }
 
-async function secureCompetitionLifecycle(config, mode, lifecycle, options = {}) {
-  if (mode !== "competition") return { lifecycle, monitors: null, beforeSpawn: async () => {} };
-  const run = config.v2PluginRun;
-  const verified = await (options.verifyRunInputsImpl || verifyRunInputs)(run, options);
-  const inputMonitor = await (options.createRunInputMonitorImpl || createRunInputMonitor)(run, verified, options);
-  let outputMonitor;
-  try {
-    await (options.materializeCompetitionCfgSeedImpl || materializeCompetitionCfgSeed)(run, options);
-    outputMonitor = await (options.createCompetitionOutputMonitorImpl || createCompetitionOutputMonitor)(run, options);
-  } catch (error) {
-    await inputMonitor.record("integrity_unavailable").catch(() => null);
-    await inputMonitor.close().catch(() => null);
-    throw error;
-  }
-  return {
-    async beforeSpawn() {
-      try {
-        await (options.verifyRunInputsImpl || verifyRunInputs)(run, options);
-        await (options.verifyCompetitionCfgMaterializationImpl || verifyCompetitionCfgMaterialization)(run, options);
-      } catch (error) {
-        await inputMonitor.record(error?.code === "run_input_changed" ? "run_input_changed" : "integrity_unavailable").catch(() => null);
-        await inputMonitor.close().catch(() => null);
-        await outputMonitor.close().catch(() => null);
-        throw error;
-      }
-    },
-    monitors: { inputMonitor, outputMonitor },
-    lifecycle: {
-      onSpawn: () => lifecycle?.onSpawn?.(),
-      async onClose(code) {
-        const outputState = await outputMonitor.close().catch(() => ({
-          version: 1, runId: run.runId, candidates: [], commitments: [], violations: ["integrity_unavailable"],
-        }));
-        await inputMonitor.close();
-        await (options.verifyRunInputsAfterCloseImpl || verifyRunInputsAfterClose)(run, { ...options, monitor: inputMonitor });
-        const runInputState = await inputMonitor.snapshot();
-        await (options.writeMameExitRecordImpl || writeMameExitRecord)(run, code, options);
-        await (options.writeCompetitionAppCloseSealImpl || writeCompetitionAppCloseSeal)(run, {
-          exitCode: code,
-          outputState,
-          runInputState,
-        }, options).catch(() => null);
-        await lifecycle?.onClose?.(code);
-      },
-    },
-  };
-}
-
-async function launchMame(config, rom, mode, spawnImpl = spawn, lifecycle = null, integrityOptions = {}) {
+async function launchMame(config, rom, mode, spawnImpl = spawn, lifecycle = null) {
   const launch = buildMameArgs(config, rom, mode);
   assertLaunchResources(config, launch);
   ensureMameStateDirectories(launch.mutableDirectories);
-  const secured = await secureCompetitionLifecycle(config, mode, lifecycle, integrityOptions);
   printLaunchSummary(launch);
-  await secured.beforeSpawn();
 
   return new Promise((resolve, reject) => {
     const child = spawnImpl(launch.command, launch.args, spawnOptionsForLaunch(launch, "inherit"));
-    child.once?.("error", () => {
-      secured.monitors?.inputMonitor?.close().catch(() => null);
-      secured.monitors?.outputMonitor?.close().catch(() => null);
-    });
-    attachProcessLifecycle(child, secured.lifecycle, resolve, reject, (code) => code);
+
+    attachProcessLifecycle(child, lifecycle, resolve, reject, (code) => code);
   });
 }
 
@@ -455,22 +289,17 @@ function trimOutputLines(lines) {
   ];
 }
 
-async function launchMameDetailed(config, rom, mode, spawnImpl = spawn, lifecycle = null, integrityOptions = {}) {
+async function launchMameDetailed(config, rom, mode, spawnImpl = spawn, lifecycle = null) {
   const launch = buildMameArgs(config, rom, mode);
   assertLaunchResources(config, launch);
   ensureMameStateDirectories(launch.mutableDirectories);
-  const secured = await secureCompetitionLifecycle(config, mode, lifecycle, integrityOptions);
   printLaunchSummary(launch);
-  await secured.beforeSpawn();
 
   return new Promise((resolve, reject) => {
     const stdoutLines = [];
     const stderrLines = [];
     const child = spawnImpl(launch.command, launch.args, spawnOptionsForLaunch(launch, ["ignore", "pipe", "pipe"]));
-    child.once?.("error", () => {
-      secured.monitors?.inputMonitor?.close().catch(() => null);
-      secured.monitors?.outputMonitor?.close().catch(() => null);
-    });
+
 
     const collect = (target) => (chunk) => {
       const lines = String(chunk).split(/\r?\n/).filter((line) => line.trim() !== "");
@@ -485,7 +314,7 @@ async function launchMameDetailed(config, rom, mode, spawnImpl = spawn, lifecycl
       child.stderr.on("data", collect(stderrLines));
     }
 
-    attachProcessLifecycle(child, secured.lifecycle, resolve, reject, (code) => ({
+    attachProcessLifecycle(child, lifecycle, resolve, reject, (code) => ({
       exitCode: code ?? 1,
       launch,
       stderrLines: trimOutputLines(stderrLines),
@@ -495,10 +324,8 @@ async function launchMameDetailed(config, rom, mode, spawnImpl = spawn, lifecycl
 }
 
 module.exports = {
-  DEFAULT_PLUGIN_NAME,
   DEFAULT_LAUNCH_ARGS,
   buildMameArgs,
-  buildPluginSearchPath,
   launchMameDetailed,
   launchMame,
   printLaunchSummary,

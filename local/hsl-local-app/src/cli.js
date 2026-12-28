@@ -2,11 +2,9 @@ const { authStatus, login, logout } = require("./auth");
 const { loadConfig } = require("./config");
 const { diagnose } = require("./diagnose");
 const { scanBox, showOne, watchPending } = require("./event-files");
-const { markFailed, markSent, restoreToPending } = require("./file-queue");
 const { launchMame } = require("./mame-launcher");
 const { printHelp } = require("./output");
 const { configureCliSessionProtection } = require("./platform-session-protection");
-const { submitAll, submitOne } = require("./submission-service");
 
 async function runCli(argv = process.argv) {
   const config = loadConfig();
@@ -28,22 +26,6 @@ async function runCli(argv = process.argv) {
     return;
   }
 
-  if (command === "mark-sent") {
-    await markSent(config, argv[3]);
-    return;
-  }
-
-  if (command === "mark-failed") {
-    const reason = argv.slice(4).join(" ");
-    await markFailed(config, argv[3], reason);
-    return;
-  }
-
-  if (command === "restore") {
-    await restoreToPending(config, argv[3], argv[4]);
-    return;
-  }
-
   if (command === "login") {
     await login(config, argv[3]);
     return;
@@ -56,16 +38,6 @@ async function runCli(argv = process.argv) {
 
   if (command === "logout") {
     await logout(config);
-    return;
-  }
-
-  if (command === "submit") {
-    await submitOne(config, argv[3]);
-    return;
-  }
-
-  if (command === "submit-all") {
-    await submitAll(config);
     return;
   }
 

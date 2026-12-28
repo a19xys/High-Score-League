@@ -2,7 +2,6 @@ import { escapeHtml } from "./html.js";
 import { renderIcon } from "./icon.js";
 import {
   deriveQueuePresentation,
-  deriveSupportingActions,
 } from "../product-presentation.js";
 import { renderStatusBadge } from "./status-primitives.js";
 
@@ -12,7 +11,7 @@ function formatDetectedAt(value) {
 }
 
 function renderQueueItem(item) {
-  const status = item.ok ? "Válida" : "Revisar";
+  const status = item.historical ? "Histórica" : item.receipt ? "Confirmada" : item.delivery === "uncertain" ? "Sin confirmar" : "Pendiente";
   const score = item.score === null ? "sin puntuación" : item.score.toLocaleString();
   const errorText = item.errors.length > 0 ? `<p class="queue-error">${escapeHtml(item.errors.join("; "))}</p>` : "";
 
@@ -21,6 +20,7 @@ function renderQueueItem(item) {
       <div>
         <strong>${escapeHtml(item.game || item.rom || "Puntuación local")}</strong>
         <p>${escapeHtml(score)} · ${escapeHtml(formatDetectedAt(item.detectedAt))}</p>
+        ${item.receipt ? `<small>Acuse ${escapeHtml(item.receipt)}</small>` : ""}
         ${errorText}
       </div>
       <span class="${item.ok ? "badge badge-ok" : "badge badge-error"}">${status}</span>
@@ -28,7 +28,7 @@ function renderQueueItem(item) {
   `;
 }
 
-function renderFailedItem(item, restoreAction) {
+function renderFailedItem(item) {
   const score = item.score === null ? "sin puntuación" : item.score.toLocaleString();
   const title = item.game || item.rom || "Puntuación local";
   const reason = item.failure?.friendlyReason || "No se pudo enviar esta puntuación.";
@@ -54,15 +54,12 @@ function renderFailedItem(item, restoreAction) {
           </dl>
         </details>
       </div>
-      <button class="tool-button restore-button" type="button" data-action="restore-failed" data-filename="${escapeHtml(item.filename)}" ${restoreAction.available ? "" : `disabled aria-disabled="true" aria-describedby="${restoreAction.reasonId}"`}>
-        Restaurar a pendientes
-      </button>
     </li>
   `;
 }
 
 function renderFailedSection(failed, state) {
-  if (!failed?.exists || failed.count === 0) {
+  if (!failed || failed.count === 0) {
     return "";
   }
 
@@ -70,20 +67,18 @@ function renderFailedSection(failed, state) {
     ? "1 puntuación requiere atención"
     : `${failed.count} puntuaciones requieren atención`;
   const items = failed.items.slice(0, 5);
-  const restoreAction = deriveSupportingActions(state).restoreFailed;
 
   return `
     <section class="attention-section">
       <div class="panel-heading compact">
         <div>
           <h3>Puntuaciones con error</h3>
-          <p>${countText}. Tu puntuación no se ha perdido.</p>
+          <p>${countText}. Consulta el motivo de cada intento.</p>
         </div>
         ${renderStatusBadge({ severity: "warning", icon: "warning", title: "Requieren atención", description: "Estas puntuaciones siguen guardadas localmente." })}
       </div>
-      <p class="attention-copy">Puedes restaurarlas a pendientes y reintentarlas cuando corrijas el problema.</p>
-      <ul class="queue-list">${items.map((item) => renderFailedItem(item, restoreAction)).join("")}</ul>
-      ${!restoreAction.available && restoreAction.reason ? `<p class="action-block-reason" id="${restoreAction.reasonId}">${escapeHtml(restoreAction.reason)}</p>` : ""}
+      <p class="attention-copy">Los intentos interrumpidos y los rechazos definitivos se conservan sin reenviarse.</p>
+      <ul class="queue-list">${items.map((item) => renderFailedItem(item)).join("")}</ul>
     </section>
   `;
 }
@@ -183,6 +178,7 @@ export function renderActivityDrawer(state) {
   const sent = state.data?.queue?.sent;
   const totals = state.data?.queue?.totals || { failed: 0, pending: 0, sent: 0 };
   const autoSync = state.data?.autoSync || {};
+  const unscored = state.data?.queue?.unscored || [];
   const items = pending?.items?.slice(0, 8) || [];
   const body = items.length > 0
     ? `<ul class="queue-list">${items.map(renderQueueItem).join("")}</ul>`
@@ -202,8 +198,20 @@ export function renderActivityDrawer(state) {
             <p>Cola de seguridad · ${pending?.count || 0} guardadas · ${pending?.validCount || 0} válidas</p>
           </div>
         </div>
+        ${state.data?.queue?.message ? `<p class="queue-error">${escapeHtml(state.data.queue.message)}</p>` : ""}
+        ${state.data?.queue?.historicalPending ? "<p>Hay entregas antiguas pendientes de conciliación. Se conservan sin reenviar.</p>" : ""}
         ${body}
+        ${sent?.items?.length ? `<h3>Últimas enviadas</h3><ul class="queue-list">${sent.items.slice(0,5).map(renderQueueItem).join("")}</ul>` : ""}
         ${renderFailedSection(failed, state)}
+        ${unscored.length ? `<details>
+          <summary>Intentos sin puntuación (${unscored.length})</summary>
+          <p>Estos intentos terminaron antes de registrar una puntuación. No hay nada que reenviar.</p>
+          <ul class="queue-list">${unscored.map(item => `<li class="queue-item">
+            <div><strong>${escapeHtml(item.game)}</strong>
+            <p>Sesión del ${escapeHtml(formatDetectedAt(item.session))} · ${escapeHtml(item.description)}</p>
+            <small>${escapeHtml(item.reason || "Sin finalizar")}</small></div>
+          </li>`).join("")}</ul>
+        </details>` : ""}
         <details class="technical-details">
           <summary>Detalles técnicos</summary>
           <dl>

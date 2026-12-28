@@ -1,14 +1,29 @@
 const { digest } = require('./store.cjs');
 async function post(origin, path, token, data) {
   const url = new URL(origin);
-  if (url.origin !== origin || origin !== 'http://127.0.0.1:36643') throw Error('origin');
-  const r = await fetch(origin + path, {
-    method: 'POST',
-    redirect: 'error',
-    headers: { 'content-type': 'application/json', authorization: 'Bearer ' + token },
-    body: JSON.stringify(data),
-    signal: AbortSignal.timeout(8000),
-  });
+  if (
+    url.origin !== origin ||
+    (url.protocol !== 'https:' && !['127.0.0.1', 'localhost'].includes(url.hostname))
+  )
+    throw Error('origin');
+  const request = (bearer) =>
+    fetch(origin + path, {
+      method: 'POST',
+      redirect: 'error',
+      headers: { 'content-type': 'application/json', authorization: 'Bearer ' + bearer },
+      body: JSON.stringify(data),
+      signal: AbortSignal.timeout(8000),
+    });
+  let r;
+  if (typeof token === 'function') {
+    const { executeCanonicalAuthenticatedRequest } = require('../authenticated-request');
+    const result = await executeCanonicalAuthenticatedRequest({
+      resolveSession: token,
+      execute: ({ accessToken }) => request(accessToken),
+    });
+    if (!result.requestResult) return { status: result.status === 'deferred' ? 503 : 401, json: null };
+    r = result.requestResult;
+  } else r = await request(token);
   const json = r.headers.get('content-type')?.split(';')[0] === 'application/json' ? await r.json() : null;
   return { status: r.status, json };
 }

@@ -159,7 +159,7 @@ test('Only a matching service, identity, status, receipt and digest confirm deli
       assert.deepEqual(db.take(id), pkt);
     }
     request.mock.mockImplementation(async () => Response.json(ack, { status: 201 }));
-    assert.ok((await send('http://127.0.0.1:36641', 'x', pkt)).uncertain);
+    assert.ok((await send('http://untrusted.invalid', 'x', pkt)).uncertain);
     assert.equal((await send(origin, 'x', pkt)).ack.receipt, ack.receipt);
   } finally {
     db.close();

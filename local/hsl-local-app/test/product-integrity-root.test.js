@@ -58,7 +58,7 @@ test("coherently regenerating only the neighboring runtime manifest is blocked",
 
 test("coherently regenerating only the neighboring plugin manifest is blocked", async (t) => {
   const value = await fixture(t);
-  await fsp.appendFile(path.join(value.pluginRoot, "core", "tracking.lua"), "\n-- tamper\n");
+  await fsp.appendFile(path.join(value.pluginRoot, "core", "attempt.lua"), "\n-- tamper\n");
   await writePluginIntegrityManifest(value.pluginRoot, "0.4.0", REQUIRED_PLUGIN_FILES);
   await assert.rejects(() => verifyProductIntegrityRoot(value), /manifest vecino del plugin/);
 });

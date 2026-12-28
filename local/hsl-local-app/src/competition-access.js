@@ -78,7 +78,7 @@ function deriveCompetitionAccess({
   } else if (weekStatus === "unlinked") {
     reason = ACCESS_REASONS.WEEK_UNLINKED;
     reasonCategory = "week";
-  } else if (weekStatus !== "active") {
+  } else if (weekStatus !== "active" || week.canPlayCompetition === false) {
     reason = ACCESS_REASONS.WEEK_UNKNOWN;
     reasonCategory = "week";
   }

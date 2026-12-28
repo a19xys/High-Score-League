@@ -59,7 +59,8 @@ function validateProductPublicConfig(value) {
 
   const hslOrigin = normalizeHttpOrigin(value.hslOrigin, "hslOrigin");
   const supabaseUrl = normalizeHttpOrigin(value.supabaseUrl, "supabaseUrl");
-  if (!/\.supabase\.co$/i.test(new URL(supabaseUrl).hostname)) {
+  const loopback = [supabaseUrl, hslOrigin].every(origin => ["127.0.0.1","localhost"].includes(new URL(origin).hostname));
+  if (!loopback && !/\.supabase\.co$/i.test(new URL(supabaseUrl).hostname)) {
     throw new Error("supabaseUrl debe apuntar a un proyecto publico de Supabase.");
   }
 

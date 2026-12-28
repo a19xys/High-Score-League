@@ -9,7 +9,6 @@ const { createRankingCapabilitiesService, safeRankingUrl } = require("../src/ran
 const { createWeekCapabilitiesService } = require("../src/week-capabilities-service");
 const { createNetworkTopologyMonitor } = require("../src/network-topology-monitor");
 const { createPresenceService } = require("../src/presence-service");
-const { createPendingAutoSubmitCoordinator } = require("../src/pending-auto-submit-coordinator");
 const { createMembershipStartupCoordinator, membershipResolutionContext } = require("../src/membership-startup-coordinator");
 const {
   membershipResolutionBlocksCompetition,
@@ -49,11 +48,11 @@ const { getRepoPluginDir } = require("../src/product-plugin");
 const { configureProductRuntime } = require("../src/product-runtime");
 const { createExitCoordinator } = require("../src/exit-coordinator");
 const { createWindowsUpdateService } = require("../src/windows-update-service");
-const { reconcileCompetitionRuns } = require("../src/competition-run-finalizer");
 const { runPackagedIntegrityQa } = require("../src/packaged-integrity-qa");
 const { describeHslUserDataIsolation, resolveHslUserDataDir } = require("../src/hsl-user-data-root");
 
-app.setName("High Score League");
+const localBuild = /^http:\/\/(?:127\.0\.0\.1|localhost):/.test(packageMetadata.hslProduct?.hslOrigin);
+app.setName(localBuild ? "High Score League QA" : "High Score League");
 const electronUserDataDir = path.resolve(app.getPath("userData"));
 const hslUserDataDir = resolveHslUserDataDir(electronUserDataDir);
 configureProductRuntime({
@@ -98,8 +97,6 @@ const NATIVE_ICON_PATHS = Object.freeze({
   win32: path.join(__dirname, "renderer", "assets", "native", "app-icon.ico"),
 });
 let activeUserId = null;
-let pendingAutoSubmitCoordinator = null;
-let scoreAdoptedSubmitQueued = false;
 let membershipStartupCoordinator = null;
 let activeManualMembershipRun = null;
 let manualMembershipRunSequence = 0;
@@ -147,19 +144,19 @@ function membershipCoordinationPaused() {
 }
 
 async function withMembershipContextMutation(reason, operation) {
+  if (service.isGameInProgress() && ["login","logout","remove-account","switch-account"].includes(reason))
+    return {ok:false,summary:"Cierra MAME antes de cambiar de cuenta.",state:await service.getLauncherState()};
   invalidateMembershipContext(reason);
   if (["login", "logout", "remove-account", "switch-account"].includes(reason)) {
     service.cancelAccountProfileSync(reason === "remove-account" ? "remove-account" : reason);
   }
-  service.cancelPendingAutoSubmit(reason);
-  pendingAutoSubmitCoordinator?.cancelCurrentRun(reason);
   const runId = ++membershipContextMutationSequence;
   activeMembershipContextMutations.add(runId);
   try {
     return await operation();
   } finally {
     activeMembershipContextMutations.delete(runId);
-    drainQueuedScoreAdoptedSubmit();
+    resumeAttempts();
   }
 }
 
@@ -185,10 +182,7 @@ const developerToolsEnabled = deriveDeveloperToolsEnabled({
   environment: process.env,
   isPackaged: app.isPackaged,
 });
-service.configureDeveloperCompetitionOverride({
-  developerToolsEnabled,
-  isPackaged: app.isPackaged,
-});
+
 let trustedHslOrigin = null;
 let trustedHslOriginSource = "none";
 let remoteConfiguration = null;
@@ -298,7 +292,7 @@ function initializeWindowsUpdateService() {
     onInstallFailed: () => exitCoordinator.clearIntent("update"),
     onStateChange: (state) => sendRendererEvent("launcher:windows-update-state", state),
     packaged: app.isPackaged,
-    packagedSmoke: Boolean(process.env.HSL_PACKAGED_SMOKE_FILE),
+    packagedSmoke: localBuild || Boolean(process.env.HSL_PACKAGED_SMOKE_FILE),
     platform: process.platform,
     resourcesPath: process.resourcesPath,
   });
@@ -355,8 +349,7 @@ function handlePowerSuspend() {
   service.cancelAccountProfileSync("suspend");
   cancelManualMembershipRun("suspend");
   service.cancelAccountSessionOperations(null, "suspend");
-  service.cancelPendingAutoSubmit("suspend");
-  pendingAutoSubmitCoordinator?.cancelCurrentRun("suspend");
+  service.attempts.suspend();
   suspendDrainPromise = Promise.resolve(service.drainAccountSessionOperations?.({
     reason: "suspend",
     timeoutMs: 2000,
@@ -374,7 +367,7 @@ function handlePowerResume() {
   connectivity?.setActivity("active", "resume");
   if (!membershipCoordinationPaused()) membershipStartupCoordinator?.resume("resume");
   topologyMonitor?.start();
-  if (!membershipCoordinationPaused()) pendingAutoSubmitCoordinator?.resume("resume").catch(() => {});
+  if (!membershipCoordinationPaused()) resumeAttempts();
   connectivity?.signalPossibleRecovery("resume").catch(() => {});
 }
 
@@ -397,7 +390,6 @@ async function publishAccountProfileState() {
   const syncedState = syncRemoteContext(state, {
     coordinateMembership: false,
     refreshWeekCapabilities: false,
-    scheduleAutoSubmit: false,
   });
   const preferenceState = await enrichPreferenceState(syncedState, {
     isCurrent: () => launcherStateAuthority.isEffectRevisionCurrent(revision),
@@ -418,7 +410,6 @@ async function publishWeekCapabilityState() {
   const syncedState = syncRemoteContext(state, {
     coordinateMembership: false,
     refreshWeekCapabilities: false,
-    scheduleAutoSubmit: false,
   });
   const preferenceState = await enrichPreferenceState(syncedState, {
     isCurrent: () => launcherStateAuthority.isEffectRevisionCurrent(revision),
@@ -431,22 +422,8 @@ async function publishWeekCapabilityState() {
   });
 }
 
-function drainQueuedScoreAdoptedSubmit() {
-  if (!scoreAdoptedSubmitQueued || membershipCoordinationPaused() || !pendingAutoSubmitCoordinator) return;
-  scoreAdoptedSubmitQueued = false;
-  pendingAutoSubmitCoordinator.request("score-adopted").catch(() => {});
-}
-
-function schedulePendingAutoSubmit(trigger) {
-  if (membershipCoordinationPaused()) {
-    if (trigger === "score-adopted") scoreAdoptedSubmitQueued = true;
-    return;
-  }
-  if (scoreAdoptedSubmitQueued) {
-    scoreAdoptedSubmitQueued = false;
-    trigger = "score-adopted";
-  }
-  pendingAutoSubmitCoordinator?.request(trigger).catch(() => {});
+function resumeAttempts() {
+  service.resumeAttempts().catch(error=>console.warn('Actividad:',error.message));
 }
 
 function syncRemoteContext(state, options = {}) {
@@ -498,10 +475,7 @@ function syncRemoteContext(state, options = {}) {
     requestConnectivityConfirmation("membership-product-signal");
   }
 
-  if (options.scheduleAutoSubmit !== false && !membershipCoordinationPaused()) {
-    schedulePendingAutoSubmit(accountChanged ? "account-change" : "state-ready");
-  }
-
+  if (accountChanged && nextUserId) resumeAttempts();
   if (options.coordinateMembership === false || membershipCoordinationPaused()) return state;
   const coordinated = membershipStartupCoordinator?.observeState(state, options.membershipTrigger || "launcher-state") || state;
   return service.applyCompetitionAuthorityState(coordinated);
@@ -521,7 +495,6 @@ function coordinateMembershipResult(value, trigger, revision, options = {}) {
   if (membershipCoordinationPaused()) return value;
   const state = syncRemoteContext(sourceState, {
     membershipTrigger: trigger,
-    scheduleAutoSubmit: options.scheduleAutoSubmit,
   });
   return nestedState ? { ...value, state } : state;
 }
@@ -568,7 +541,6 @@ async function publishCompletedMameState(result, source) {
         refreshRankingCapabilities: false,
         refreshWeekCapabilities: false,
         requestPlayTimeSync: false,
-        scheduleAutoSubmit: false,
       });
       return enrichPreferenceState(syncedState, { isCurrent });
     },
@@ -670,7 +642,12 @@ function initializeRemoteServices() {
     execute: ({ signal }) => service.getLauncherState({ connected: true, signal }),
     getConnectivityState: () => connectivity.getState(),
     async publish(state, resolution) {
-      if (!launcherStateAuthority.acceptEffects(resolution.revision)) return;
+      if (!launcherStateAuthority.acceptEffects(resolution.revision)) {
+        // A faster library refresh may have overtaken the membership result.
+        // Re-read the current context instead of publishing the stale snapshot.
+        if (resolution.phase === "result" && !membershipCoordinationPaused()) await publishWeekCapabilityState();
+        return;
+      }
       const syncedState = syncRemoteContext(state, {
         coordinateMembership: false,
         membershipTrigger: resolution.phase,
@@ -687,61 +664,11 @@ function initializeRemoteServices() {
     },
     reserveRevision: () => launcherStateAuthority.reserveRevision(),
   });
-  pendingAutoSubmitCoordinator = createPendingAutoSubmitCoordinator({
-    autoScheduleSessionRetry: true,
-    inspect: () => service.getPendingAutoSubmitContexts({
-      activeUserId,
-      connection: connectivity.getState(),
-    }),
-    async onResult(result, context) {
-      if (membershipCoordinationPaused()) return;
-      if (result?.transportFailure) requestConnectivityConfirmation("auto-submit-product-signal");
-      const state = await service.getLauncherState({ deferRemoteMembership: true });
-      if (membershipCoordinationPaused()) return;
-      const revision = result.launcherStateRevision || launcherStateAuthority.reserveRevision();
-      const coordinatedState = coordinateMembershipResult(
-        state,
-        `auto-submit:${context?.trigger || "result"}`,
-        revision,
-        { scheduleAutoSubmit: false },
-      );
-      if (!launcherStateAuthority.isEffectRevisionCurrent(revision)) return;
-      const preferenceState = await enrichPreferenceState(coordinatedState, {
-        isCurrent: () => launcherStateAuthority.isEffectRevisionCurrent(revision),
-      });
-      if (!preferenceState) return;
-      if (!launcherStateAuthority.isEffectRevisionCurrent(revision)) return;
-      sendRendererEvent("launcher:state", {
-        autoSubmit: result,
-        state: launcherStateAuthority.publishSnapshot(
-          preferenceState,
-          revision,
-        ),
-      });
-    },
-    async run(context) {
-      const launcherStateRevision = launcherStateAuthority.reserveRevision();
-      const result = await service.runPendingAutoSubmitForAccounts({
-        accountContexts: context.accountContexts,
-        connectedGeneration: context.connection.reachabilityGeneration,
-        shouldContinue: () => {
-          const latest = connectivity.getState();
-          return !membershipCoordinationPaused()
-            && latest.reachability === "connected" &&
-            latest.reachabilityGeneration === context.connection.reachabilityGeneration;
-        },
-        trigger: context.trigger,
-      });
-      return { ...result, launcherStateRevision };
-    },
+  service.attempts.onChange(owner=>{
+    if(owner===activeUserId && !membershipCoordinationPaused()) publishAccountProfileState().catch(()=>{});
   });
   service.setRemoteDiagnosticsProvider(() => ({
     securityPolicy: getRendererSecuritySummary(),
-    autoSubmit: {
-      ...service.getPendingAutoSubmitDiagnostics(),
-      coordinator: pendingAutoSubmitCoordinator.getDiagnostics(),
-    },
-    scoreCapture: service.getScoreCaptureConvergenceDiagnostics(),
     sessions: service.getAccountSessionDiagnostics(),
     accountProfiles: service.getAccountProfileSyncDiagnostics(),
     playTime: service.getPlayTimeDiagnostics(),
@@ -814,7 +741,7 @@ function initializeRemoteServices() {
         becameConnected ? "connectivity-restored" : "connectivity-confirmed",
         { force: becameConnected || manual },
       ).catch(() => {});
-      if (becameConnected) schedulePendingAutoSubmit(state.source === "startup" ? "startup" : "connectivity-restored");
+      if (becameConnected) resumeAttempts();
     }
   });
   removeRankingListener = rankingCapabilities.subscribe((state) => {
@@ -853,9 +780,7 @@ async function stopRemoteServices() {
   membershipStartupCoordinator?.shutdown("shutdown");
   cancelManualMembershipRun("shutdown");
   const sessionDrain = service.shutdownAccountSessions({ reason: "shutdown", timeoutMs: 3000 });
-  service.cancelPendingAutoSubmit("shutdown");
-  pendingAutoSubmitCoordinator?.cancelCurrentRun("shutdown");
-  pendingAutoSubmitCoordinator?.shutdown("shutdown");
+  const attemptDrain=service.attempts.stop();
   removeConnectivityListener?.();
   removeRankingListener?.();
   removeWeekCapabilitiesListener?.();
@@ -874,7 +799,7 @@ async function stopRemoteServices() {
   service.setCompetitionAuthorityProvider(null);
   service.setPresenceLifecycleProvider(null);
   service.setPresenceAccountLifecycleProvider(null);
-  return Promise.allSettled([playTimeDrain, presenceDrain, sessionDrain]);
+  return Promise.allSettled([playTimeDrain, presenceDrain, sessionDrain,attemptDrain]);
 }
 
 async function prepareRemoteAction(source, options = {}) {
@@ -1213,8 +1138,6 @@ function registerIpc() {
   });
   ipcMain.handle("launcher:get-auth-state", () => service.getAuthStateForGui());
   registerLauncherStateHandler("launcher:login", (_event, credentials) => withAccountProfileRefreshAfterMutation("login", async () => {
-    service.cancelPendingAutoSubmit("login");
-    pendingAutoSubmitCoordinator?.cancelCurrentRun("login");
     await prepareRemoteAction("login");
     return withRemoteContext(service.loginWithPassword(credentials));
   }));
@@ -1301,8 +1224,6 @@ function registerIpc() {
   registerLauncherStateHandler("launcher:set-library-preferences", (_event, patch) => service.setLibraryPreferencesFromGui(patch));
   registerLauncherStateHandler("launcher:toggle-library-favorite", (_event, packKey) => service.toggleLibraryFavoriteFromGui(packKey));
   registerLauncherStateHandler("launcher:remove-known-account", (_event, userId) => withMembershipContextMutation("remove-account", () => {
-    service.cancelPendingAutoSubmit("remove-account");
-    pendingAutoSubmitCoordinator?.cancelCurrentRun("remove-account");
     return withRemoteContext(service.removeKnownAccountFromGui(userId));
   }));
   registerLauncherStateHandler("launcher:switch-account", (_event, userId) => withAccountProfileRefreshAfterMutation("switch-account", () => (
@@ -1389,8 +1310,6 @@ function registerIpc() {
   registerLauncherStateHandler("launcher:check-membership", async () => {
     const stableState = membershipStartupCoordinator?.invalidate("manual-membership") || null;
     cancelManualMembershipRun("manual-membership");
-    service.cancelPendingAutoSubmit("manual-membership");
-    pendingAutoSubmitCoordinator?.cancelCurrentRun("manual-membership");
     const runId = ++manualMembershipRunSequence;
     activeManualMembershipRun = { connectionGeneration: null, contextKey: null, runId };
     const staleResult = () => ({
@@ -1430,7 +1349,7 @@ function registerIpc() {
       return result;
     } finally {
       if (activeManualMembershipRun?.runId === runId) activeManualMembershipRun = null;
-      drainQueuedScoreAdoptedSubmit();
+      resumeAttempts();
     }
   });
   registerLauncherStateHandler("launcher:diagnose", () => service.runDiagnose());
@@ -1456,7 +1375,7 @@ function registerIpc() {
     }
     const readPreflightState = async () => syncRemoteContext(
       await service.getLauncherState({ deferRemoteMembership: true }),
-      { coordinateMembership: false, refreshWeekCapabilities: false, scheduleAutoSubmit: false },
+      { coordinateMembership: false, refreshWeekCapabilities: false },
     );
     const result = await runCompetitionPlayPreflight({
       ensureFreshCapability: (weekId) => weekCapabilities.ensureFreshCapability(weekId, "play-preflight"),
@@ -1468,7 +1387,10 @@ function registerIpc() {
       getState: readPreflightState,
       launch: (playOptions) => withRemoteContext(service.playCompetition({
         ...playOptions,
-        onScoreAdopted: () => schedulePendingAutoSubmit("score-adopted"),
+        warnExpiry: until => dialog.showMessageBox(mainWindow, {
+          type:"info", message:"La ventana competitiva está a punto de terminar.",
+          detail:"Termina la partida antes de las "+new Date(until).toLocaleTimeString()+".",
+        }),
         onMamePhase: (phase) => sendBusyPhase(
           event,
           phase === "mame-spawned" ? "Competición en curso" : "Cerrando competición",
@@ -1495,9 +1417,7 @@ function registerIpc() {
   });
   registerLauncherStateHandler("launcher:force-account-sync", async () => {
     const guarded = await runDeveloperOnlyOperation(developerToolsEnabled, async () => {
-      pendingAutoSubmitCoordinator.cancelCurrentRun("development-force");
-      pendingAutoSubmitCoordinator.resetGuards("development-force");
-      return pendingAutoSubmitCoordinator.request("development-force");
+      return service.resumeAttempts();
     });
     if (!guarded.allowed) {
       return {
@@ -1517,10 +1437,7 @@ function registerIpc() {
       summary: result?.status === "deferred" ? "La sincronizacion queda pendiente." : "Sincronizacion de cuentas completada.",
     };
   });
-  registerLauncherStateHandler("launcher:restore-failed", (_event, filename) => withRemoteContext(service.restoreFailedSubmission(filename)));
   registerLauncherStateHandler("launcher:logout", () => withMembershipContextMutation("logout", () => {
-    service.cancelPendingAutoSubmit("logout");
-    pendingAutoSubmitCoordinator?.cancelCurrentRun("logout");
     return withRemoteContext(service.logoutSession());
   }));
 }
@@ -1556,12 +1473,10 @@ if (!hasSingleInstanceLock) {
     initializeSecureSessionStorage();
     initializeRemoteServices();
     registerIpc();
-    const competitionRecoveryPromise = reconcileCompetitionRuns(loadConfig()).catch(() => []);
     const packUpdateRecoveryPromise = service.recoverPackUpdatesForGui().catch(() => []);
     localStartupPromise = Promise.all([
       service.migrateRememberedSessionsForGui(),
       weekAuthorityStartupPromise,
-      competitionRecoveryPromise,
       packUpdateRecoveryPromise,
     ])
       .then(async () => {
@@ -1574,7 +1489,7 @@ if (!hasSingleInstanceLock) {
       .catch(() => []);
     connectivity.start("startup").catch(() => {});
     topologyMonitor.start();
-    sessionMaintenanceTimer = setInterval(() => schedulePendingAutoSubmit("session-maintenance"), 60 * 1000);
+    sessionMaintenanceTimer = setInterval(resumeAttempts, 60 * 1000);
     sessionMaintenanceTimer.unref?.();
     createMainWindow();
     powerMonitor.on("suspend", handlePowerSuspend);

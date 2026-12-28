@@ -47,15 +47,16 @@ function controller(options) {
     delay = 3000,
     closed = false,
     interrupt;
-  const refresh = async () => notify({ rows: await call('list') });
+  const refresh = async () => notify({ rows: await call('list', options.summaryOnly) });
   async function sync() {
     if (syncing) return syncing;
     if (closed || paused) return;
     clearTimeout(retry);
     syncing = (async () => {
       let failed = false;
-      for (const row of await call('list')) {
-        if (!['pending', 'uncertain'].includes(row.delivery) || row.held) continue;
+      const pending = await call('pending');
+      for (const row of pending) {
+        if (closed || paused) break;
         const id = { r: row.run, n: row.n };
         const packet = await call('take', id);
         if (!packet || paused || closed) continue;
@@ -69,7 +70,7 @@ function controller(options) {
           notify({ error: 'Inicia sesión con la misma cuenta para confirmar tus pendientes.' });
         trace({ delivery: response, ...id });
       }
-      await refresh();
+      if (pending.length && !closed) await refresh();
       delay = failed ? Math.min(delay * 2, 60000) : 3000;
       if (failed && !closed && !paused) retry = setTimeout(kick, delay);
     })().finally(() => {
@@ -113,7 +114,7 @@ function controller(options) {
     trace({ sqlite, recoveryMs: performance.now() - t });
     kick();
   }
-  async function start(practice) {
+  async function start(practice, game) {
     const t = performance.now();
     notify({ playing: true, status: 'Comprobando los recursos…', error: '', until: null });
     let cancelled;
@@ -123,7 +124,8 @@ function controller(options) {
     function checkActive() {
       if (cancelled || closed || paused) throw Error(cancelled || 'Sesión finalizada');
     }
-    const prepared = await prepare(options, practice);
+    const prepared = await prepare({ ...options, ...game }, practice);
+    game.cwd = prepared.cwd;
     checkActive();
     const { cwd, identity, args, executable, verified, dips } = prepared;
     const env = { ...process.env, HOME: cwd, APPDATA: cwd, LOCALAPPDATA: cwd };
@@ -251,7 +253,7 @@ function controller(options) {
         Math.max(1, g.until - g.issued - (performance.now() - a)),
       );
       notify({ until: g.until });
-      if (deadline - performance.now() <= 900000 && options.warnExpiry) await options.warnExpiry(g.until);
+      if (deadline - performance.now() <= 900000) await (game.warnExpiry || options.warnExpiry)?.(g.until);
       if (failure || closed || paused || deadline <= performance.now())
         throw failure || Error('Sesión finalizada');
     }
@@ -262,6 +264,10 @@ function controller(options) {
       env,
       windowsHide: false,
       stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    let spawned;
+    child.once('spawn', () => {
+      spawned = Promise.resolve(game.lifecycle?.onSpawn()).catch(() => {});
     });
     trace({ pid: child.pid });
     notify({ status: practice ? 'Práctica en curso' : 'Competición en curso' });
@@ -283,22 +289,30 @@ function controller(options) {
     const exit = await new Promise((ok, no) => {
       child.once('error', no);
       child.once('close', (code, signal) => ok({ code, signal }));
-    });
-    clearTimeout(watchdog);
+    }).finally(() => clearTimeout(watchdog));
+    if (spawned) {
+      await spawned;
+      await game.lifecycle?.onClose(exit.code ?? 1);
+    }
     stats.channel = receiver?.close();
     await Promise.all(writes);
     trace({ stats, exit, stderr });
     if (failure) throw failure;
     if (exit.code !== 0 || (!practice && !protocolReady)) throw Error('MAME no terminó normalmente');
   }
-  async function play(practice = false) {
+  async function play(practice = false, resources = {}) {
+    const game = { ...resources };
     if (playing || closed || paused) return;
     playing = true;
-    task = start(practice)
-      .then(() => notify({ status: 'Listo para jugar' }))
+    task = start(practice, game)
+      .then(() => {
+        notify({ status: 'Listo para jugar' });
+        return { ok: true };
+      })
       .catch((err) => {
         notify({ error: err.message, status: 'Ejecución finalizada' });
         trace({ error: err.message });
+        return { ok: false, error: err.message };
       })
       .finally(async () => {
         clearTimeout(timer);
@@ -311,6 +325,10 @@ function controller(options) {
         } catch (err) {
           notify({ error: 'No se pudo guardar la actividad. ' + err.message });
         } finally {
+          if (game.cwd)
+            await require('./prepare.cjs')
+              .discardCopy(home, game.cwd)
+              .catch(() => {});
           child = null;
           playing = false;
           notify({ playing: false, until: null });

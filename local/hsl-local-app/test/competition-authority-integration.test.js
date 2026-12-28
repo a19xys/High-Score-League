@@ -76,7 +76,7 @@ test("una semana cerrada bloquea antes de iniciar MAME competitivo", async () =>
   assert.match(competition, /options\.confirmedCompetition\?\.membership \|\| context\.membership/);
   assert.match(competition, /options\.confirmedCompetition\?\.weekCapability \|\| context\.weekCapability/);
   assert.match(competition, /membership\?\.effectiveStatus \|\| membership\?\.status/);
-  assert.ok(competition.indexOf("readinessBlockedResponse") < competition.indexOf("launchMameDetailed"));
+  assert.ok(competition.indexOf("readinessBlockedResponse") < competition.indexOf("attempts.play"));
   assert.doesNotMatch(competition, /\blaunchMame\(/);
 });
 

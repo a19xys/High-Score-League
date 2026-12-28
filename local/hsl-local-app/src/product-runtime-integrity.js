@@ -15,19 +15,14 @@ const REQUIRED_RUNTIME_FILES = Object.freeze([
     `bgfx/shaders/${backend}/chains/crt-geom/fs_crt-geom.bin`,
     `bgfx/shaders/${backend}/chains/crt-geom/vs_crt-geom.bin`,
   ]),
-  "mame.exe",
+  process.platform === "win32" ? "mame.exe" : "mame",
   "plugins/boot.lua",
 ].sort());
 const REQUIRED_PLUGIN_FILES = Object.freeze([
-  "core/competition_integrity.lua",
-  "core/config.lua",
+  "core/attempt.lua",
   "core/json.lua",
-  "core/mame_helpers.lua",
-  "core/menu.lua",
-  "core/paths.lua",
-  "core/tracking.lua",
-  "core/writer.lua",
-  "games/invaders.lua",
+  "games/invaders-game-mode-final-v1.lua",
+  "games/pacman-midway-v1.lua",
   "init.lua",
   "plugin.json",
 ]);

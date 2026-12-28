@@ -1,4 +1,5 @@
 -- P1 and the strategy declared in the manifest-covered pack. The pack reads all addresses.
+local previousShips,allocationTap,allocated
 local prev,active,initial,score,provisional,finish,last,loaded
 return function(t,r,send,incident)
  local mode,alive,ships=r.raw.game_mode_0x20EF,r.raw.player1_alive_0x20E7,r.raw.p1_ships_remaining_0x21FF
@@ -13,16 +14,29 @@ return function(t,r,send,incident)
  elseif mode==1 and prev==0 then
   active=true;initial=false;loaded=ships==3;score=0;last=0;provisional=nil
   send("begin",{score=value,alive=alive,ships=ships})
-  if value~=0 or alive~=1 or (ships~=0 and ships~=3) then return incident("initial") end
+  -- Attract mode may leave two reserves in RAM. Require a *new*
+  -- load and allocation by this game before accepting that same value.
+  if ships==2 and previousShips==2 then
+   allocated=false
+   allocationTap=manager.machine.devices[":maincpu"].spaces["program"]:install_write_tap(
+    0x21ff,0x21ff,"hsl_invaders_reserves",function(_,v)
+     if v==3 then loaded=true elseif loaded and v==2 then allocated=true end
+    end)
+  elseif ships~=0 and ships~=3 then return incident("initial") end
+  if value~=0 or alive~=1 then return incident("initial") end
  elseif active then
   if not initial then
    if mode~=1 then return incident("initial_mode") end
    if value~=0 then return incident("initial_score") end
    if alive~=1 then return incident("initial_player") end
    -- The ROM loads all three lives before allocating P1. Both writes can
-   -- fall between samples. Only two remaining ships proves allocation.
+   -- fall between samples. A stale demo value alone proves nothing.
    if ships==3 then loaded=true
-   elseif ships==2 then initial=true;send("valid",{score=value,ships=ships})
+   elseif ships==2 then
+    if not allocationTap or allocated then
+     if allocationTap then allocationTap:remove();allocationTap=nil end
+     initial=true;send("valid",{score=value,ships=ships})
+    end
    elseif ships~=0 or loaded then return incident("initial_ships") end
   elseif provisional and (value~=last or alive~=0 or ships~=0) then
    return incident("ambiguous_counter")
@@ -40,5 +54,5 @@ return function(t,r,send,incident)
    end
   end
  end
- prev=mode
+ prev=mode;previousShips=ships
 end

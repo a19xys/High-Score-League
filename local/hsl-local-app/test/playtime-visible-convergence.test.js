@@ -308,7 +308,7 @@ test("una ficha v1 en la biblioteca de una cuenta no crea colas ni cambia la sel
   const recent = path.join(config.userDataDir, "packs", "recent.json");
   const saved = await fsp.readFile(recent);
   const scopes = path.join(config.userDataDir, "players", PLAYER_KEY, "packs");
-  const before = await fsp.readdir(scopes);
+  const before = await fsp.readdir(scopes).catch(error=>{if(error.code==="ENOENT")return [];throw error;});
   await service.activateLibraryPack(blocked.id, { config, includeState: false });
   const after = await service.getLauncherState({ config, deferRemoteMembership: true });
   assert.equal(after.bridge.errorCode, "unsupported_pack_version");
@@ -316,7 +316,7 @@ test("una ficha v1 en la biblioteca de una cuenta no crea colas ni cambia la sel
   assert.equal(after.game.ranking.available, false);
   assert.equal(after.readiness.canPractice, false);
   assert.equal(after.readiness.canPlayCompetition, false);
-  assert.deepEqual(await fsp.readdir(scopes), before);
+  assert.deepEqual(await fsp.readdir(scopes).catch(error=>{if(error.code==="ENOENT")return [];throw error;}), before);
   assert.deepEqual(await fsp.readFile(recent), saved);
   assert.equal(await fsp.readFile(path.join(dir, "pack.json"), "utf8"), bytes);
 });

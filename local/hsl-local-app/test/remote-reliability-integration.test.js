@@ -62,15 +62,14 @@ test("renderer and topology can commit offline only after main verifies net.isOn
   assert.match(topology, /connectivity\.refresh\("topology-change"/);
 });
 
-test("only the developer-gated force action can reset auto-submit guards", async () => {
+test("the developer action may retry deliveries but cannot reset a verdict", async () => {
   const main = await source("gui/main.js");
   const forceHandler = main.slice(
     main.indexOf('registerLauncherStateHandler("launcher:force-account-sync"'),
-    main.indexOf('registerLauncherStateHandler("launcher:restore-failed"'),
+    main.indexOf('registerLauncherStateHandler("launcher:logout"'),
   );
   assert.match(forceHandler, /runDeveloperOnlyOperation\(developerToolsEnabled/);
-  assert.match(forceHandler, /cancelCurrentRun\("development-force"\)/);
-  assert.match(forceHandler, /resetGuards\("development-force"\)/);
+  assert.match(forceHandler, /resumeAttempts/);
   assert.doesNotMatch(forceHandler, /devBridge/);
-  assert.equal((main.match(/\.resetGuards\(/g) || []).length, 1);
+  assert.doesNotMatch(main, /resetGuards/);
 });

@@ -9,12 +9,6 @@ const { createAccountProfileSync } = require("../src/account-profile-sync");
 const { loadConfig } = require("../src/config");
 const { OFFICIAL_HSL_ORIGIN, normalizeHslOrigin } = require("../src/hsl-origin");
 const {
-  emptyAutoSyncState,
-  getAutoSyncDisplayState,
-  shouldAutoSync,
-  summarizeAutoSyncAttempt,
-} = require("../src/auto-sync");
-const {
   getAccountSessionRepository,
   getAuthState,
   logoutLocal,
@@ -31,7 +25,7 @@ const { buildDiagnoseReport } = require("../src/diagnose");
 const { writeDiagnosticReport } = require("../src/diagnostic-logs");
 const { listJsonFiles, readEventFile } = require("../src/event-files");
 const { launchMame, launchMameDetailed } = require("../src/mame-launcher");
-const { finalizeCompetitionRun } = require("../src/competition-run-finalizer");
+const attempts = require("../src/attempt/launcher.cjs").createAttemptService();
 const { formatPlayTime } = require("../src/playtime-format");
 const { createPlayTimeRecorder } = require("../src/playtime-recorder");
 const { createPlayTimeStore } = require("../src/playtime-store");
@@ -76,11 +70,9 @@ const {
   resolvePackRanking,
   toRendererContentState,
 } = require("../src/pack-content");
-const { prepareV2CompetitionRun } = require("../src/mame-plugin-run");
 const { loadPackFromDir } = require("../src/pack");
 const { readRecentPackState, writeLastOpenedPack } = require("../src/recent-packs");
 const { writeSharedMameRuntime } = require("../src/shared-mame-runtime");
-const { submitAll } = require("../src/submission-service");
 const { combineAbortSignals } = require("../src/remote-request");
 const { isRemotePackId } = require("../src/pack-deeplink");
 const { executeRemotePackImport } = require("../src/remote-pack-import");
@@ -88,14 +80,11 @@ const { executeRemotePackUpdate, recoverPackUpdates } = require("../src/remote-p
 const { readPackProvenanceReceipt } = require("../src/pack-provenance");
 const { COMPETITION_MANIFEST_FILENAME, sha256, verifyCompetitionManifest } = require("../src/competition-manifest");
 const { derivePackRevisionStatus, isRevisionManagedPack } = require("../src/pack-revision-status");
-const { moveFileSafe, readFailureNote, restoreBoxToPending } = require("../src/file-queue");
+const { readFailureNote } = require("../src/file-queue");
 const {
   applyScopedQueue,
-  buildPlayerPendingIndex,
-  buildScopedSubmitConfig,
   derivePlayerKey,
-  discoverPlayerPendingScopes,
-  ensureScopedQueue,
+  resolveScopedQueue,
   hashPart,
 } = require("../src/scoped-queue");
 const {
@@ -116,49 +105,11 @@ let activeOpenedPack = null;
 let activeLibraryIssue = null;
 let activeLibrarySelection = null;
 let recentPackNotices = [];
-let autoSyncInProgress = false;
-let autoSyncState = emptyAutoSyncState();
 let interactiveRemoteController = new AbortController();
-let pendingAutoSubmitEpoch = 0;
-let pendingAutoSubmitController = new AbortController();
-let pendingAutoSubmitState = {
-  connectedGeneration: null,
-  failed: 0,
-  inFlight: false,
-  lastRunAt: null,
-  pendingFound: 0,
-  preserved: 0,
-  scopes: 0,
-  sent: 0,
-  skippedScopes: 0,
-  trigger: null,
-  user: null,
-};
 let remoteDiagnosticsProvider = null;
-let scoreCaptureConvergenceDiagnostics = {
-  activeRun: null,
-  closeAdopted: 0,
-  closed: true,
-  lastAdoptedAt: null,
-  lastRun: null,
-  lastScanErrorCode: null,
-  lastSubmitTrigger: null,
-  lastWatchErrorCode: null,
-  liveAdopted: 0,
-  rescanQueued: false,
-  scanErrors: 0,
-  scanInFlight: false,
-  scanRuns: 0,
-  scope: null,
-  submitRequests: 0,
-  watchErrors: 0,
-  watching: false,
-  watchSignals: 0,
-};
 let remoteOperationSignalProvider = null;
 let remotePackImportFetchImpl = null;
 let competitionAuthorityProvider = null;
-let developerCompetitionOverrideEnabled = false;
 let accountProfileSync = null;
 let playTimeSync = null;
 let presenceLifecycleProvider = null;
@@ -182,7 +133,7 @@ async function withPackFilesystemOperation(kind, operation, options = {}) {
 }
 
 async function withMameLaunchReservation(operation, onBlocked) {
-  if (activePackFilesystemOperation) return onBlocked(activePackFilesystemOperation);
+  if (activePackFilesystemOperation || activeMameLaunchReservationCount) return onBlocked(activePackFilesystemOperation);
   activeMameLaunchReservationCount += 1;
   try { return await operation(); }
   finally { activeMameLaunchReservationCount = Math.max(0, activeMameLaunchReservationCount - 1); }
@@ -314,21 +265,12 @@ function setRemoteDiagnosticsProvider(provider) {
   remoteDiagnosticsProvider = typeof provider === "function" ? provider : null;
 }
 
-function getScoreCaptureConvergenceDiagnostics() {
-  return { ...scoreCaptureConvergenceDiagnostics };
-}
-
 function setRemoteOperationSignalProvider(provider) {
   remoteOperationSignalProvider = typeof provider === "function" ? provider : null;
 }
 
 function configureRemotePackImport(options = {}) {
   remotePackImportFetchImpl = typeof options.fetchImpl === "function" ? options.fetchImpl : null;
-}
-
-function configureDeveloperCompetitionOverride(options = {}) {
-  developerCompetitionOverrideEnabled = options.developerToolsEnabled === true && options.isPackaged !== true;
-  return developerCompetitionOverrideEnabled;
 }
 
 function setCompetitionAuthorityProvider(provider) {
@@ -486,155 +428,6 @@ function getRemoteOperationSignal() {
 function invalidateInteractiveRemoteOperations(reason = "context-change") {
   interactiveRemoteController.abort(reason);
   interactiveRemoteController = new AbortController();
-}
-
-function getPendingAutoSubmitDiagnostics() {
-  return { ...pendingAutoSubmitState };
-}
-
-function earliestPositiveRetryAfterMs(current, candidate) {
-  const currentMs = Number(current);
-  const candidateMs = Number(candidate);
-  if (!Number.isFinite(candidateMs) || candidateMs <= 0) {
-    return Number.isFinite(currentMs) && currentMs > 0 ? currentMs : null;
-  }
-  if (!Number.isFinite(currentMs) || currentMs <= 0) return candidateMs;
-  return Math.min(currentMs, candidateMs);
-}
-
-async function getPendingAutoSubmitContext(options = {}) {
-  const config = options.config || loadRuntimeConfig();
-  const session = await getAuthState(config, { deferRemote: true });
-  const index = await buildPlayerPendingIndex(config, session);
-  return {
-    config,
-    connection: options.connection || null,
-    index,
-    playerKey: index.playerKey,
-    session,
-    userId: options.userId || null,
-    webBaseUrl: config.webBaseUrl || null,
-  };
-}
-
-async function getPendingAutoSubmitContexts(options = {}) {
-  const config = options.config || loadRuntimeConfig();
-  const accountsStore = await readKnownAccounts(config);
-  const activeUserId = options.activeUserId || accountsStore.lastActiveUserId || null;
-  const ordered = [...accountsStore.accounts].sort((left, right) => {
-    if (left.userId === activeUserId) return -1;
-    if (right.userId === activeUserId) return 1;
-    return String(left.userId).localeCompare(String(right.userId));
-  });
-  const accountContexts = [];
-  const accounts = [];
-  const sessionDeferrals = [];
-  const totals = { invalidPending: 0, pending: 0, validPending: 0 };
-  const sessionSummary = {
-    loginRequiredPendingCount: 0,
-    retryAfterMs: null,
-    sessionDeferredPendingCount: 0,
-    unavailablePendingCount: 0,
-  };
-  for (const account of ordered) {
-    const resolved = await accountSessionCoordinator.resolve(account, config, {
-      active: account.userId === activeUserId,
-      connected: options.connection?.reachability === "connected",
-      force: options.forceSessionRefresh === true,
-      resolveSessionResultImpl: options.resolveSessionResultImpl,
-    });
-    const item = {
-      active: account.userId === activeUserId,
-      hasLocalSession: isSessionLocallyAvailable(resolved.sessionResult),
-      remoteUsable: isSessionRemoteUsable(resolved.sessionResult),
-      requiresLogin: requiresSessionLogin(resolved.sessionResult),
-      sessionRevision: resolved.sessionRevision || 0,
-      status: resolved.status,
-      userId: account.userId,
-      userHash: `user_${hashPart(account.userId, 12)}`,
-    };
-    const accountSession = {
-      email: resolved.storedSession?.user?.email || account.email || null,
-      hasSession: true,
-      userId: account.userId,
-    };
-    const index = await buildPlayerPendingIndex(config, accountSession);
-    item.pendingCount = index.totals.pending;
-    item.queueRevision = index.revision;
-    totals.invalidPending += index.totals.invalidPending;
-    totals.pending += index.totals.pending;
-    totals.validPending += index.totals.validPending;
-    accountSessionCoordinator.setPendingCount(account.userId, index.totals.pending);
-    accounts.push(item);
-    if (!isSessionRemoteUsable(resolved.sessionResult) || !resolved.storedSession) {
-      if (index.totals.pending > 0) {
-        if (requiresSessionLogin(resolved.sessionResult)) {
-          sessionSummary.loginRequiredPendingCount += index.totals.pending;
-        } else if (isSessionDeferred(resolved.sessionResult)) {
-          sessionSummary.sessionDeferredPendingCount += index.totals.pending;
-          sessionSummary.retryAfterMs = earliestPositiveRetryAfterMs(
-            sessionSummary.retryAfterMs,
-            resolved.sessionResult.retryAfterMs,
-          );
-          sessionDeferrals.push({
-            pendingCount: index.totals.pending,
-            retryAfterMs: resolved.sessionResult.retryAfterMs,
-            sessionRevision: item.sessionRevision,
-            userId: account.userId,
-          });
-        } else {
-          sessionSummary.unavailablePendingCount += index.totals.pending;
-        }
-      }
-      continue;
-    }
-    accountContexts.push({
-      account,
-      active: item.active,
-      config,
-      index,
-      playerKey: index.playerKey,
-      session: accountSession,
-      sessionResult: resolved.sessionResult,
-      sessionStatus: resolved.status,
-      sessionRevision: item.sessionRevision,
-      storedSession: resolved.storedSession,
-      userId: account.userId,
-      webBaseUrl: config.webBaseUrl || null,
-    });
-  }
-  Object.defineProperty(accountContexts, "sessionSummary", {
-    enumerable: false,
-    value: Object.freeze({ ...sessionSummary }),
-  });
-  const stableAccounts = [...accounts].sort((left, right) => left.userHash.localeCompare(right.userHash));
-  const revision = hashPart(JSON.stringify(stableAccounts.map((account) => [
-    account.userHash,
-    account.queueRevision,
-  ])), 32);
-  return {
-    accountContexts,
-    accounts,
-    connection: options.connection || null,
-    index: { revision, totals },
-    playerKey: "remembered-accounts",
-    session: { hasSession: true, userId: "remembered-accounts" },
-    sessionDeferrals,
-    sessionIdentities: accounts.map((account) => ({
-      sessionRevision: account.sessionRevision,
-      userId: account.userId,
-    })),
-    sessionRevision: hashPart(JSON.stringify(stableAccounts.map((account) => [account.userHash, account.sessionRevision])), 16),
-    userId: "remembered-accounts",
-    webBaseUrl: config.webBaseUrl || null,
-  };
-}
-
-function cancelPendingAutoSubmit(reason = "context-change") {
-  pendingAutoSubmitEpoch += 1;
-  pendingAutoSubmitController.abort(reason);
-  pendingAutoSubmitController = new AbortController();
-  pendingAutoSubmitState = { ...pendingAutoSubmitState, cancelReason: reason };
 }
 
 function deriveOpenedPackConfig(baseConfig, pack) {
@@ -1286,7 +1079,7 @@ async function getScopedGuiConfig(baseConfig, session) {
     };
   }
 
-  const scope = await ensureScopedQueue(baseConfig, session);
+  const scope = resolveScopedQueue(baseConfig, session);
 
   if (!scope) {
     return {
@@ -1339,6 +1132,7 @@ async function getLauncherContext(options = {}) {
       ? await getQueueState(scoped.config)
       : getEmptyQueueState(baseConfig, scoped.reason);
 
+    if(session.hasSession) attempts.activity(baseConfig,session.userId,queue);
     return {
       accountsStore,
       baseConfig,
@@ -1373,13 +1167,11 @@ async function stateFromContext(context) {
     session,
     weekCapability,
   } = context;
-  const autoSync = getAutoSyncDisplayState({
-    autoSyncInProgress,
-    membership,
-    queue,
-    scope: scoped.scope,
-    session,
-  }, autoSyncState);
+  const autoSync = {
+    status: queue.message ? 'attention-required' : queue.totals.pending ? 'pending' : 'idle',
+    message: queue.message || (queue.totals.pending ? 'Pendiente de confirmación.' : 'Actividad al día.'),
+    lastAttemptAt: queue.lastAttemptAt, lastSuccessAt: queue.lastSuccessAt,
+  };
   const canonicalStates = await Promise.all(accountsStore.accounts.map(async (account) => [
     account.userId,
     await sessionRepository(baseConfig).read(account.userId),
@@ -1459,7 +1251,6 @@ async function stateFromContext(context) {
     : evaluatePackReadiness({
         autoSync,
         config,
-        developerOverride: developerCompetitionOverrideEnabled,
         membership,
         queue,
         scope: scoped.scope,
@@ -1512,80 +1303,6 @@ async function stateFromContext(context) {
     session,
     timestamp: new Date().toISOString(),
   };
-}
-
-async function runAutoSyncIfEligible(context, options = {}) {
-  const eligibilityContext = {
-    autoSyncInProgress,
-    membership: context.membership,
-    queue: context.queue,
-    scope: context.scoped?.scope,
-    session: context.session,
-  };
-
-  if (!shouldAutoSync(eligibilityContext)) {
-    return {
-      attempted: false,
-      state: autoSyncState,
-    };
-  }
-
-  const now = options.now || new Date().toISOString();
-  autoSyncInProgress = true;
-  autoSyncState = emptyAutoSyncState({
-    lastAttemptAt: now,
-    message: "Subiendo puntuaciones pendientes...",
-    pendingBefore: context.queue?.totals?.pending || 0,
-    status: "syncing",
-  });
-
-  try {
-    const submitAllImpl = options.submitAllImpl || submitAll;
-    const getQueueStateImpl = options.getQueueStateImpl || getQueueState;
-    const captured = await captureConsoleAsync(() => submitAllImpl(context.config));
-    const exitCode = Number.isInteger(captured.result) ? captured.result : captured.exitCode;
-    const afterQueue = await getQueueStateImpl(context.config);
-
-    autoSyncState = summarizeAutoSyncAttempt({
-      afterQueue,
-      beforeQueue: context.queue,
-      now,
-      ok: exitCode === 0,
-    });
-
-    return {
-      attempted: true,
-      autoSync: autoSyncState,
-      exitCode,
-      lines: captured.lines,
-      ok: exitCode === 0,
-      queue: afterQueue,
-      result: captured.result || null,
-    };
-  } catch (error) {
-    const getQueueStateImpl = options.getQueueStateImpl || getQueueState;
-    const afterQueue = await getQueueStateImpl(context.config).catch(() => context.queue);
-
-    autoSyncState = emptyAutoSyncState({
-      lastAttemptAt: now,
-      message: "No se pudo sincronizar automaticamente. Las puntuaciones siguen guardadas localmente.",
-      pendingAfter: afterQueue?.totals?.pending ?? null,
-      pendingBefore: context.queue?.totals?.pending || 0,
-      reason: "submit_failed",
-      status: "failed",
-      technicalReason: normalizeMessage(error),
-    });
-
-    return {
-      attempted: true,
-      autoSync: autoSyncState,
-      error: normalizeMessage(error),
-      ok: false,
-      queue: afterQueue,
-    };
-  } finally {
-    autoSyncInProgress = false;
-  }
 }
 
 function applyCompetitionAuthorityState(state) {
@@ -1644,271 +1361,6 @@ function applyCompetitionAuthorityState(state) {
   };
 }
 
-async function runPendingAutoSubmit(options = {}) {
-  const now = options.now || new Date().toISOString();
-  if (autoSyncInProgress) return { attempted: false, reason: "sync-in-progress", retryable: true, status: "deferred", terminal: false };
-  const baseConfig = options.config || loadRuntimeConfig();
-  const session = options.session || await (options.getAuthStateImpl || getAuthState)(baseConfig);
-  const playerKey = derivePlayerKey(session);
-  if (!session.hasSession || !playerKey) return { attempted: false, authFailure: true, reason: "no-session", status: "deferred", terminal: false };
-
-  const epoch = pendingAutoSubmitEpoch;
-  const combinedSignal = combineAbortSignals([
-    options.signal,
-    getRemoteOperationSignal(),
-    pendingAutoSubmitController.signal,
-  ]);
-  const discovery = options.index || await (options.discoverScopesImpl || discoverPlayerPendingScopes)(baseConfig, session);
-  const sessionResult = options.sessionResult || null;
-  const totalPending = discovery.records.reduce((sum, item) => sum + item.pendingCount, 0);
-  pendingAutoSubmitState = {
-    connectedGeneration: options.connectedGeneration ?? null,
-    failed: 0,
-    inFlight: discovery.records.length > 0,
-    lastRunAt: now,
-    pendingFound: totalPending,
-    preserved: totalPending,
-    scopes: discovery.records.length,
-    sent: 0,
-    skippedScopes: discovery.skipped.length,
-    trigger: options.trigger || "unknown",
-    user: `player_${hashPart(playerKey, 12)}`,
-    queueRevision: discovery.revision || null,
-    validPending: discovery.totals?.validPending ?? totalPending,
-  };
-  if (discovery.records.length === 0) {
-    combinedSignal.dispose();
-    return { attempted: false, discovery, reason: "no-pending", status: "completed", terminal: true };
-  }
-
-  autoSyncInProgress = true;
-  autoSyncState = emptyAutoSyncState({
-    lastAttemptAt: now,
-    message: "Subiendo puntuaciones pendientes...",
-    pendingBefore: totalPending,
-    status: "syncing",
-  });
-  let sent = 0;
-  let failed = 0;
-  let preserved = totalPending;
-  let transportFailure = false;
-  let authFailure = false;
-  let attentionRequired = false;
-  let cancelled = false;
-  let retryable = false;
-  let sessionDeferred = false;
-  let sessionRetryAfterMs = null;
-  let retryAfterMs = null;
-  let processedScopes = 0;
-  const stillCurrent = () => !combinedSignal.signal.aborted && epoch === pendingAutoSubmitEpoch && options.shouldContinue?.() !== false;
-
-  try {
-    for (const record of discovery.records) {
-      if (!stillCurrent()) break;
-      const config = buildScopedSubmitConfig(baseConfig, record);
-      const membership = await (options.checkMembershipImpl || checkSeasonMembership)(config, session, {
-        sessionResult: sessionResult || undefined,
-        signal: combinedSignal.signal,
-      });
-      if (!stillCurrent()) {
-        cancelled = true;
-        break;
-      }
-      if (membership.remoteFailure === "cancelled") {
-        cancelled = true;
-        break;
-      }
-      if (membership.authDeferred) {
-        sessionDeferred = true;
-        sessionRetryAfterMs = earliestPositiveRetryAfterMs(sessionRetryAfterMs, membership.retryAfterMs);
-        break;
-      }
-      const membershipRequestFailed = membership.status === "unknown" && !membership.response && membership.request;
-      if (membership.retryable || membershipRequestFailed) {
-        transportFailure = ["transport-failure", "timeout"].includes(membership.remoteFailure) || Boolean(membershipRequestFailed);
-        retryable = true;
-        retryAfterMs = Math.max(Number(retryAfterMs) || 0, Number(membership.retryAfterMs) || 0) || null;
-        break;
-      }
-      if (["no_session", "unauthenticated"].includes(membership.status)) {
-        authFailure = true;
-        break;
-      }
-      if (membership.status !== "member" || membership.canSubmit !== true) continue;
-
-      const beforeQueue = await (options.getQueueStateImpl || getQueueState)(config);
-      let scopeTransportFailure = false;
-      let scopeRetryable = false;
-      await captureConsoleAsync(() => (options.submitAllImpl || submitAll)(config, {
-        sessionResult: sessionResult || undefined,
-        onResult(result) {
-          if (["transport-failure", "timeout"].includes(result.outcome)) scopeTransportFailure = true;
-          if (result.retryable) scopeRetryable = true;
-          if (result.authRequired) authFailure = true;
-          if (result.sessionDeferred) {
-            sessionDeferred = true;
-            sessionRetryAfterMs = earliestPositiveRetryAfterMs(sessionRetryAfterMs, result.retryAfterMs);
-          }
-          if (result.outcome === "cancelled") cancelled = true;
-          if (result.outcome === "attention-required") attentionRequired = true;
-          if (!result.sessionDeferred) {
-            retryAfterMs = Math.max(Number(retryAfterMs) || 0, Number(result.retryAfterMs) || 0) || null;
-          }
-        },
-        signal: combinedSignal.signal,
-        shouldContinue: stillCurrent,
-        stopOnTransportFailure: true,
-        stopOnRetryableFailure: true,
-      }));
-      const afterQueue = await (options.getQueueStateImpl || getQueueState)(config);
-      sent += Math.max(0, afterQueue.totals.sent - beforeQueue.totals.sent);
-      failed += Math.max(0, afterQueue.totals.failed - beforeQueue.totals.failed);
-      preserved -= Math.max(0, beforeQueue.totals.pending - afterQueue.totals.pending);
-      processedScopes += 1;
-      if (scopeTransportFailure || scopeRetryable) {
-        transportFailure = scopeTransportFailure;
-        retryable = true;
-        break;
-      }
-      if (authFailure || cancelled || sessionDeferred) break;
-    }
-  } finally {
-    if (!stillCurrent()) cancelled = true;
-    combinedSignal.dispose();
-    autoSyncInProgress = false;
-    const pendingAfter = Math.max(0, preserved);
-    autoSyncState = emptyAutoSyncState({
-      failedCount: failed,
-      lastAttemptAt: now,
-      ...(sent > 0 ? { lastSuccessAt: now } : {}),
-      message: sent > 0
-        ? `Se han enviado ${sent} puntuaciones pendientes.`
-        : "Las puntuaciones pendientes se conservan para el proximo intento.",
-      pendingAfter,
-      pendingBefore: totalPending,
-      reason: cancelled ? "cancelled" : transportFailure ? "transport" : retryable ? "retryable_http" : authFailure ? "auth_required" : sessionDeferred ? "session_deferred" : attentionRequired ? "attention_required" : failed > 0 ? "failed_items" : null,
-      sentCount: sent,
-      status: cancelled || transportFailure || retryable || authFailure || sessionDeferred ? "failed" : attentionRequired || failed > 0 ? "partial_failed" : sent > 0 ? "synced" : "idle",
-    });
-    pendingAutoSubmitState = {
-      ...pendingAutoSubmitState,
-      failed,
-      inFlight: false,
-      preserved: pendingAfter,
-      processedScopes,
-      sent,
-    };
-  }
-
-  return {
-    attempted: processedScopes > 0,
-    attentionRequired,
-    authFailure,
-    cancelled,
-    diagnostics: getPendingAutoSubmitDiagnostics(),
-    failed,
-    ok: !cancelled && !transportFailure && !retryable && !authFailure && !sessionDeferred && !attentionRequired && failed === 0 && Math.max(0, preserved) === 0,
-    preserved: Math.max(0, preserved),
-    sent,
-    reason: cancelled ? "cancelled" : transportFailure ? "transport" : retryable ? "retryable-http" : authFailure ? "auth-required" : sessionDeferred ? "session-deferred" : attentionRequired ? "attention-required" : null,
-    retryAfterMs: retryable || transportFailure ? retryAfterMs : sessionDeferred ? sessionRetryAfterMs : retryAfterMs,
-    retryable,
-    sessionDeferred,
-    terminal: !cancelled && !transportFailure && !retryable && !authFailure && !sessionDeferred,
-    transportFailure,
-    status: cancelled ? "cancelled" : sessionDeferred ? "auth-deferred" : transportFailure || retryable || authFailure ? "deferred" : attentionRequired ? "attention-required" : "completed",
-  };
-}
-
-async function runPendingAutoSubmitForAccounts(options = {}) {
-  const contexts = options.accountContexts || [];
-  const sessionSummary = contexts.sessionSummary || {};
-  const sessionDeferredPendingCount = Number(sessionSummary.sessionDeferredPendingCount) || 0;
-  const loginRequiredPendingCount = Number(sessionSummary.loginRequiredPendingCount) || 0;
-  let sessionRetryAfterMs = earliestPositiveRetryAfterMs(null, sessionSummary.retryAfterMs);
-  const aggregate = {
-    attempted: false,
-    attentionRequired: false,
-    authDeferred: false,
-    authFailure: false,
-    cancelled: false,
-    failed: 0,
-    preserved: sessionDeferredPendingCount + loginRequiredPendingCount + (Number(sessionSummary.unavailablePendingCount) || 0),
-    processedAccounts: 0,
-    reason: null,
-    sent: 0,
-    sessionDeferred: false,
-    sessionDeferrals: [],
-    status: "completed",
-    retryAfterMs: null,
-    retryable: false,
-    terminal: true,
-    transportFailure: false,
-  };
-  for (const context of contexts) {
-    if (options.shouldContinue?.() === false) {
-      aggregate.status = "deferred";
-      break;
-    }
-    if (context.index.totals.pending <= 0) continue;
-    const result = await (options.runAccountImpl || runPendingAutoSubmit)({
-      config: context.config,
-      connectedGeneration: options.connectedGeneration,
-      index: context.index,
-      session: context.session,
-      sessionResult: context.sessionResult,
-      storedSession: context.storedSession,
-      shouldContinue: options.shouldContinue,
-      trigger: options.trigger,
-    });
-    aggregate.attempted = aggregate.attempted || result.attempted;
-    aggregate.failed += Number(result.failed) || 0;
-    aggregate.preserved += Number(result.preserved) || 0;
-    aggregate.sent += Number(result.sent) || 0;
-    aggregate.processedAccounts += 1;
-    aggregate.attentionRequired = aggregate.attentionRequired || result.attentionRequired === true;
-    aggregate.authFailure = aggregate.authFailure || result.authFailure === true;
-    aggregate.authDeferred = aggregate.authDeferred || result.sessionDeferred === true;
-    aggregate.sessionDeferred = aggregate.sessionDeferred || result.sessionDeferred === true;
-    aggregate.cancelled = aggregate.cancelled || result.cancelled === true || result.status === "cancelled";
-    aggregate.retryable = aggregate.retryable || result.retryable === true;
-    if (result.sessionDeferred) {
-      sessionRetryAfterMs = earliestPositiveRetryAfterMs(sessionRetryAfterMs, result.retryAfterMs);
-      aggregate.sessionDeferrals.push({
-        pendingCount: Number(result.preserved) || context.index.totals.pending,
-        retryAfterMs: result.retryAfterMs,
-        sessionRevision: context.sessionRevision || 0,
-        userId: context.userId || context.session?.userId,
-      });
-    }
-    if (result.retryable || result.transportFailure) {
-      aggregate.retryAfterMs = Math.max(Number(aggregate.retryAfterMs) || 0, Number(result.retryAfterMs) || 0) || null;
-    }
-    if (result.transportFailure || result.retryable || result.cancelled) {
-      aggregate.transportFailure = aggregate.transportFailure || result.transportFailure === true;
-      aggregate.status = "deferred";
-      aggregate.terminal = false;
-      break;
-    }
-  }
-  if (loginRequiredPendingCount > 0) aggregate.authFailure = true;
-  if (aggregate.authFailure) {
-    aggregate.reason = "auth-required";
-    aggregate.status = "deferred";
-    aggregate.terminal = false;
-  } else if ((sessionDeferredPendingCount > 0 || aggregate.sessionDeferred) && !aggregate.cancelled && !aggregate.retryable && !aggregate.transportFailure) {
-    aggregate.authDeferred = true;
-    aggregate.reason = "session-deferred";
-    aggregate.retryAfterMs = sessionRetryAfterMs;
-    aggregate.sessionDeferred = true;
-    aggregate.status = "auth-deferred";
-    aggregate.terminal = false;
-  } else if (aggregate.attentionRequired && aggregate.terminal) {
-    aggregate.status = "attention-required";
-  }
-  return aggregate;
-}
-
 function getAccountSessionDiagnostics() {
   return {
     accounts: accountSessionCoordinator.getDiagnostics(),
@@ -1935,42 +1387,8 @@ async function shutdownAccountSessions(options = {}) {
   return sessionRepository(options.config || loadRuntimeConfig()).shutdown(options);
 }
 
-function resetAutoSyncStateForTests() {
-  autoSyncInProgress = false;
-  autoSyncState = emptyAutoSyncState();
-  interactiveRemoteController.abort("test-reset");
-  interactiveRemoteController = new AbortController();
-  pendingAutoSubmitController.abort("test-reset");
-  pendingAutoSubmitController = new AbortController();
-  pendingAutoSubmitEpoch = 0;
-  pendingAutoSubmitState = {
-    connectedGeneration: null,
-    failed: 0,
-    inFlight: false,
-    lastRunAt: null,
-    pendingFound: 0,
-    preserved: 0,
-    scopes: 0,
-    sent: 0,
-    skippedScopes: 0,
-    trigger: null,
-    user: null,
-  };
-}
-
 function resetLibrarySnapshotAuthorityForTests() {
   librarySnapshotAuthority.invalidate();
-}
-
-function notifyScoreAdopted(options = {}, adoption = {}, phase = "close") {
-  const adopted = Array.isArray(adoption.adopted) ? adoption.adopted : [];
-  if (adopted.length === 0) return false;
-  options.onScoreAdopted?.({
-    adopted: [...adopted],
-    phase,
-    trigger: "score-adopted",
-  });
-  return true;
 }
 
 async function getSessionState(config) {
@@ -2235,20 +1653,6 @@ async function getLauncherState(options = {}) {
     signal: options.signal,
   });
 
-  if (options.attemptAutoSync) {
-    const result = await runAutoSyncIfEligible(context);
-
-    if (result.attempted) {
-      return stateFromContext(await getLauncherContext({
-        connected: options.connected === true,
-        config: options.config || null,
-        deferRemoteMembership,
-        refreshLibrary: false,
-        signal: options.signal,
-      }));
-    }
-  }
-
   return stateFromContext(context);
 }
 
@@ -2447,7 +1851,7 @@ async function playCompetitionAction(options = {}) {
     () => playCompetitionActionReserved(options),
     async () => ({
       action: "play-competition",
-      lines: ["Espera a que termine la importación o actualización del pack antes de abrir MAME."],
+      lines: ["Espera a que termine la operación en curso antes de abrir MAME."],
       ok: false,
       reason: "pack-operation-busy",
       summary: "Hay una operación de packs en curso.",
@@ -2523,11 +1927,10 @@ async function playCompetitionActionReserved(options = {}) {
     };
   }
 
-  const readinessQueue = await getQueueState(scoped.config);
+  const readinessQueue = context.queue;
   const readiness = evaluatePackReadiness({
-    autoSync: autoSyncState,
+    autoSync: context.queue,
     config: scoped.config,
-    developerOverride: developerCompetitionOverrideEnabled,
     membership,
     queue: readinessQueue,
     scope: scoped.scope,
@@ -2543,21 +1946,6 @@ async function playCompetitionActionReserved(options = {}) {
     };
   }
 
-  let preparedRun;
-  try {
-    preparedRun = await prepareV2CompetitionRun(baseConfig, scoped.scope, {
-      developerOverride: developerCompetitionOverrideEnabled,
-    });
-  } catch (error) {
-    return {
-      action: "play-competition",
-      lines: [normalizeMessage(error)],
-      ok: false,
-      summary: "No se pudo preparar la captura competitiva.",
-      state: await readState({ connected: true }),
-    };
-  }
-  const launchConfig = preparedRun.config;
   let mameSpawned = false;
   const mameLifecycle = combineMameLifecycles([
     createMameUpdateBlockLifecycle(),
@@ -2576,61 +1964,28 @@ async function playCompetitionActionReserved(options = {}) {
       },
     },
   ]);
-  const captured = await captureConsoleAsync(() => (
-    (options.launchMameDetailedImpl || launchMameDetailed)(launchConfig, launchConfig.pack.rom, "competition", undefined, mameLifecycle)
-  ));
-  requestPlayTimeSync("mame-close", { ensureFollowUp: mameSpawned }).catch(() => {});
-  const exitCode = Number.isInteger(captured.result) ? captured.result : captured.result?.exitCode ?? captured.exitCode;
-  const mameOutputLines = summarizeMameOutput(captured.result);
-  const adoption = await (options.finalizeCompetitionRunImpl || finalizeCompetitionRun)(preparedRun, {
-    scopedQueueRoot: scoped.scope.scopedQueueRoot,
-    scopedPendingDir: scoped.config.eventsPendingDirAbs,
-    scopedRejectedDir: scoped.config.eventsRejectedDirAbs,
-  }, { exitCode });
-  scoreCaptureConvergenceDiagnostics = {
-    ...scoreCaptureConvergenceDiagnostics,
-    activeRun: null,
-    closed: true,
-    closeAdopted: adoption.adopted.length,
-    lastRun: preparedRun.runId,
-    liveAdopted: 0,
-    localRejected: adoption.rejected.length,
-    submitRequests: adoption.adopted.length > 0 ? 1 : 0,
-    watching: false,
-  };
-  notifyScoreAdopted(options, adoption, "close");
-  const savedLocallyLine = adoption.adopted.length > 0 && (membership.status === "unknown" || membership.status === "error")
-    ? "Puntuacion guardada localmente. Se sincronizara cuando pueda comprobarse la temporada."
-    : null;
-
+  let outcome;
+  try {
+    outcome = await attempts.play(baseConfig, session.userId, mameLifecycle, options.warnExpiry);
+  } catch (error) {
+    outcome = {ok:false,error:normalizeMessage(error)};
+  }
+  requestPlayTimeSync('mame-close', {ensureFollowUp:mameSpawned}).catch(()=>{});
   return {
-    action: "play-competition",
-    adoption,
-    exitCode,
-    launchAttempted: true,
-    lines: [
-      ...(membership.status === "unknown" || membership.status === "error"
-        ? [membership.message]
-        : []),
-      ...(preparedRun
-        ? [`Captura v2 preparada: ${preparedRun.runId}.`]
-        : []),
-      ...captured.lines,
-      ...mameOutputLines,
-      ...(adoption.adopted.length > 0
-        ? [`${adoption.adopted.length} captura(s) nueva(s) movida(s) a la cola de esta cuenta y pack.`]
-        : ["No se detectaron capturas nuevas para adoptar."]),
-      ...(adoption.rejected?.length > 0
-        ? [`${adoption.rejected.length} captura(s) rechazada(s) localmente por integridad competitiva; no se enviaran.`]
-        : []),
-      ...(savedLocallyLine ? [savedLocallyLine] : []),
-    ],
-    mameSpawned,
-    ok: exitCode === 0,
-    phase: "mame-closed",
-    result: captured.result || null,
-    state: await readState({ deferRemoteMembership: true }),
+    action:'play-competition', mameSpawned, launchAttempted:mameSpawned, phase:'mame-closed',
+    ok:outcome?.ok===true, exitCode:outcome?.ok?0:1,
+    summary:outcome?.ok?'Partida finalizada. Consulta Actividad.':outcome?.error||'No se pudo iniciar la competición.',
+    lines:outcome?.error?[outcome.error]:[],
+    state:await readState({deferRemoteMembership:true}),
   };
+}
+
+async function resumeAttempts() {
+  const config=loadRuntimeConfig();
+  const accounts=await readKnownAccounts(config);
+  const owners=accounts.accounts.map(account=>account.userId);
+  await attempts.resume(config,owners);
+  return {processedAccounts:owners.length};
 }
 
 async function playCompetition(options = {}) {
@@ -2650,7 +2005,7 @@ async function playPractice(options = {}) {
     async () => ({
       action: "practice",
       launchAttempted: false,
-      lines: ["Espera a que termine la importación o actualización del pack antes de abrir MAME."],
+      lines: ["Espera a que termine la operación en curso antes de abrir MAME."],
       mameSpawned: false,
       ok: false,
       phase: "preflight-rejected",
@@ -2673,17 +2028,10 @@ async function playPracticeReserved(options = {}) {
   const context = await (options.config
     ? getLauncherContext({ config: options.config, deferRemoteMembership: true })
     : getLauncherContext({ deferRemoteMembership: true }));
-  const autoSync = getAutoSyncDisplayState({
-    autoSyncInProgress,
-    membership: context.membership,
-    queue: context.queue,
-    scope: context.scoped.scope,
-    session: context.session,
-  }, autoSyncState);
+  const autoSync = context.queue;
   const readiness = evaluatePackReadiness({
     autoSync,
     config: context.config,
-    developerOverride: developerCompetitionOverrideEnabled,
     membership: context.membership,
     queue: context.queue,
     scope: context.scoped.scope,
@@ -2736,58 +2084,6 @@ async function playPracticeReserved(options = {}) {
     result: captured.result || null,
     state: await readState({ deferRemoteMembership: true }),
   };
-}
-
-async function restoreFailedSubmission(filename) {
-  await ensureRememberedPackLoaded();
-  const baseConfig = getEffectiveConfig();
-  const session = await getAuthState(baseConfig, { deferRemote: true });
-
-  if (!session.hasSession) {
-    return {
-      action: "restore-failed",
-      lines: ["Inicia sesion para restaurar puntuaciones de esta cuenta."],
-      ok: false,
-      summary: "Inicia sesion para restaurar puntuaciones.",
-      state: await getLauncherState(),
-    };
-  }
-
-  const scoped = await getScopedGuiConfig(baseConfig, session);
-
-  if (!scoped.scope) {
-    return {
-      action: "restore-failed",
-      lines: [scoped.reason || "No se pudo preparar la cola local de esta cuenta."],
-      ok: false,
-      summary: "No se pudo preparar la cola local.",
-      state: await getLauncherState(),
-    };
-  }
-
-  try {
-    const result = await restoreBoxToPending(scoped.config, "failed", filename);
-
-    return {
-      action: "restore-failed",
-      lines: [
-        "Puntuacion restaurada a pendientes.",
-        "Se enviara automaticamente cuando la cuenta y la conexion vuelvan a estar disponibles.",
-      ],
-      ok: true,
-      restored: result,
-      summary: "Puntuacion restaurada a pendientes.",
-      state: await getLauncherState(),
-    };
-  } catch (error) {
-    return {
-      action: "restore-failed",
-      lines: [normalizeMessage(error)],
-      ok: false,
-      summary: "No se pudo restaurar la puntuacion.",
-      state: await getLauncherState(),
-    };
-  }
 }
 
 function toLoginLauncherResponse(result, state) {
@@ -3750,6 +3046,7 @@ async function activateLibraryPack(packId, options = {}) {
 }
 
 module.exports = {
+  attempts, resumeAttempts,
   isGameInProgress: () => activeMameLaunchReservationCount > 0 || activeMameRunCount > 0,
   applyCompetitionAuthorityState,
   activateLibraryPack,
@@ -3762,7 +3059,6 @@ module.exports = {
   cancelOpenPack,
   chooseSharedMameRuntimeFromGui,
   choosePackDirectoryFromGui,
-  configureDeveloperCompetitionOverride,
   configureRemotePackImport,
   configureAccountProfileSync,
   configurePlayTimeSync,
@@ -3772,10 +3068,6 @@ module.exports = {
   drainAccountSessionOperations,
   eventResultToQueueItem,
   getAuthStateForGui,
-  getPendingAutoSubmitDiagnostics,
-  getPendingAutoSubmitContext,
-  getPendingAutoSubmitContexts,
-  getScoreCaptureConvergenceDiagnostics,
   getAccountSessionDiagnostics,
   getAccountProfileSyncDiagnostics,
   getPlayTimeDiagnostics,
@@ -3788,11 +3080,9 @@ module.exports = {
   importPackFromZipForGui,
   inspectPackDeepLinkLocalState,
   invalidateInteractiveRemoteOperations,
-  cancelPendingAutoSubmit,
   loginWithPassword,
   logoutSession,
   migrateRememberedSessionsForGui,
-  notifyScoreAdopted,
   initializePlayTime,
   openPackDirectory,
   openPackManual,
@@ -3808,9 +3098,7 @@ module.exports = {
   requestPlayTimeSync,
   openConfiguredPackDirectory,
   rescanPackDirectory,
-  restoreFailedSubmission,
   resolveRememberedPack,
-  resetAutoSyncStateForTests,
   resetLibrarySnapshotAuthorityForTests,
   selectReplacementAccount,
   setRemoteDiagnosticsProvider,
@@ -3824,9 +3112,6 @@ module.exports = {
   resumePlayTime,
   cancelPlayTimeSync,
   shutdownAccountSessions,
-  runAutoSyncIfEligible,
-  runPendingAutoSubmit,
-  runPendingAutoSubmitForAccounts,
   runDiagnose,
   setLibraryPreferencesFromGui,
   summarizeDiagnoseReport,

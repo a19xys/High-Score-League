@@ -16,7 +16,7 @@ const { findReservedMameArgument, validatePackMameArguments } = require("../src/
 const { prepareMame, stageProductMame } = require("../scripts/prepare-mame");
 const { validateProductPublicConfig } = require("../src/product-config");
 const { stageProductPlugin } = require("../scripts/stage-product-plugin");
-const { prepareV2CompetitionRun } = require("../src/mame-plugin-run");
+const { prepare,discardCopy } = require("../src/attempt/prepare.cjs");
 const { writeCompetitionManifest } = require("../src/competition-manifest");
 const { loadPackFromDir } = require("../src/pack");
 const { writePackProvenanceReceipt } = require("../src/pack-provenance");
@@ -155,7 +155,7 @@ test("stable Electron 43 and electron-builder 26 are pinned", () => {
 });
 
 test("Windows updater packaging contract is explicit, stable and never publishes locally", () => {
-  assert.equal(packageMetadata.version, "0.3.1");
+  assert.equal(packageMetadata.version, "0.3.2");
   assert.equal(packageLock.version, packageMetadata.version);
   assert.equal(packageLock.packages[""].version, packageMetadata.version);
   assert.equal(packageMetadata.dependencies["electron-updater"], "6.8.9");
@@ -328,7 +328,7 @@ test("product plugin staging reuses the runtime allowlist and excludes mutable d
     const result = await stageProductPlugin({ targetDir: path.join(root, "hsl-score") });
     assert.ok(result.files.includes("init.lua"));
     assert.ok(result.files.includes("plugin.json"));
-    assert.ok(result.files.some((file) => /core[\\/]config\.lua$/.test(file)));
+    assert.ok(result.files.some((file) => /core[\\/]attempt\.lua$/.test(file)));
     assert.equal(result.files.some((file) => /(^|[\\/])events([\\/]|$)/.test(file)), false);
     assert.equal(result.files.includes("config.lua"), false);
   });
@@ -349,11 +349,11 @@ test("product integrity manifests detect changed bytes and cannot omit critical 
     await verifyBundledPluginIntegrity(pluginRoot);
     const manifestPath = path.join(pluginRoot, "hsl-plugin-integrity.json");
     const manifest = JSON.parse(await fsp.readFile(manifestPath, "utf8"));
-    manifest.files = manifest.files.filter((entry) => entry.path !== "core/writer.lua");
+    manifest.files = manifest.files.filter((entry) => entry.path !== "core/attempt.lua");
     await fsp.writeFile(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`, "utf8");
     await assert.rejects(
       () => verifyBundledPluginIntegrity(pluginRoot),
-      /omite un recurso critico: core\/writer\.lua/,
+      /omite un recurso critico: core\/attempt\.lua/,
     );
   });
 });
@@ -435,17 +435,14 @@ test("packaged competition stages hsl-score from resources without checkout-rela
     });
     configureProductRuntime({ appPath, isPackaged: true, resourcesPath, version: "0.3.0" });
     try {
-      const run = await prepareV2CompetitionRun(config, {
-        packKey: "pack_packaged",
-        playerKey: "user_player",
-        scopedQueueRoot: path.join(root, "queue"),
-      }, { runId: "run_packaged", userId: "player", detectMameVersionImpl: () => "0.287" });
-      assert.equal(run.copiedFiles.includes("init.lua"), true);
-      assert.equal(run.config.v2PluginRun.pluginDir.startsWith(config.userDataDir), true);
-      assert.match(await fsp.readFile(path.join(run.pluginDir, "init.lua"), "utf8"), /PLUGIN_VERSION = "0\.4\.0"/);
-      assert.equal(run.adapterSourcePath, path.join(run.snapshotRoot, "scripts", "capture.lua"));
-      assert.equal(run.iniDir, path.join(run.runRoot, "ini"));
-      assert.equal(await fsp.readFile(run.pluginBootstrapPath, "utf8"), "fixture");
+      await fsp.mkdir(path.join(packRoot,"artwork"),{recursive:true});
+      const verified = require('../src/pack-provenance').readPackProvenanceReceipt(config, config.pack.packId);
+      const run = await prepare({home:root,library:packRoot,runtimeRoot,pluginRoot:sourceDir,rootPath:productRootPath,receipt:verified.receipt});
+      assert.ok(run.args[run.args.indexOf('-pluginspath')+1].endsWith(path.dirname(sourceDir)));
+      assert.equal(run.reader,path.join(run.cwd,'pack','scripts','capture.lua'));
+      assert.equal(await fsp.readFile(path.join(run.cwd,'plugins','boot.lua'),'utf8'),'fixture');
+      assert.equal(run.args.includes('-noreadconfig'),true);
+      await discardCopy(root,run.cwd);
     } finally {
       resetProductRuntime();
     }

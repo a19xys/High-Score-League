@@ -486,11 +486,11 @@ export function derivePrimaryActions(state = {}) {
       "requires-login": "Vuelve a iniciar sesión con esta cuenta para competir.",
       "no-account": "Inicia sesión para competir.",
       "not-member": membership.description,
-      "membership-unknown": membership.status === "checking" ? membership.title : "Todaví­a no se ha confirmado la participación de esta cuenta.",
+      "membership-unknown": membership.status === "checking" ? membership.title : "Todavía no se ha confirmado la participación de esta cuenta.",
       "week-inactive": "La semana todaví­a no está activa.",
       "week-closed": "La semana está cerrada.",
       "week-unlinked": "El pack no está vinculado a una semana competitiva.",
-      "week-unknown": "Todaví­a no se ha confirmado el estado de la semana.",
+      "week-unknown": "Todavía no se ha confirmado el estado de la semana.",
       "local-pack-unavailable": firstReadinessBlocker(readiness, "Este pack no puede ejecutarse localmente."),
       "local-capture-unavailable": firstReadinessBlocker(readiness, "La captura competitiva local no está preparada."),
     };
@@ -540,7 +540,6 @@ export function deriveSupportingActions(state = {}) {
   return {
     login: actionPresentation("login", "Entrar", "user", !loginReason, loginReason),
     switchAccount: actionPresentation("switch-account", "Cambiar cuenta", "user", !busyReason, busyReason),
-    restoreFailed: actionPresentation("restore-failed", "Restaurar a pendientes", "refresh", !busyReason, busyReason),
     refreshConnectivity: actionPresentation("refresh-connectivity", "Comprobar conexión", "refresh", !refreshReason, refreshReason),
     checkMembership: actionPresentation("check-membership", "Comprobar de nuevo", "refresh", !busyReason && session.hasSession && remote.available && connectivity.domain !== "remote-configuration", busyReason || (!session.hasSession ? "Inicia sesión para comprobar tu participación." : connectivity.domain === "remote-configuration" ? connectivity.description : !remote.available ? "Recupera la conexión para comprobar tu participación." : null)),
     chooseLibrary: actionPresentation("choose-pack-directory", "Cambiar biblioteca", "folder", !busyReason, busyReason),

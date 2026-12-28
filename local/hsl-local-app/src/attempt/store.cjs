@@ -178,16 +178,23 @@ function open(file, owner, checkpoint = () => {}) {
         owner,
       ).changes;
     },
-    list() {
+    pending() {
       return db
         .prepare(
-          "SELECT run,n,start,a.state,reason,held,observed,body,d.state delivery,receipt,json_extract(context,'$.deliverBy') deadline FROM attempt a JOIN session USING(run) LEFT JOIN delivery d USING(run,n) WHERE owner=? ORDER BY a.rowid DESC",
+          "SELECT run,n FROM delivery JOIN session USING(run) WHERE owner=? AND held IS NULL AND state IN ('pending','uncertain') ORDER BY delivery.rowid",
+        )
+        .all(owner);
+    },
+    list(summaryOnly = false) {
+      return db
+        .prepare(
+          "SELECT run,n,start,a.state,reason,held,observed,body,d.state delivery,receipt,json_extract(context,'$.issued') issued,json_extract(context,'$.week') week,json_extract(context,'$.pack') pack,json_extract(context,'$.deliverBy') deadline FROM attempt a JOIN session USING(run) LEFT JOIN delivery d USING(run,n) WHERE owner=? ORDER BY a.rowid DESC",
         )
         .all(owner)
         .map(({ body, ...x }) => ({
           ...x,
           result: body ? JSON.parse(Buffer.from(body)) : null,
-          hash: body ? digest(body) : null,
+          hash: body && !summaryOnly ? digest(body) : null,
         }));
     },
     take({ r, n }) {

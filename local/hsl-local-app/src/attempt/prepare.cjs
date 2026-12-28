@@ -10,12 +10,22 @@ const { verifyCompetitionManifest } = require('../competition-manifest');
 const { validatePackProvenanceReceipt, remoteVerifiedProvenance } = require('../pack-provenance');
 const { verifyProductIntegrityRoot } = require('../product-runtime-integrity');
 
-async function prepare({ library, receipt, runtimeRoot, pluginRoot, rootPath, home }, practice = false) {
+async function discardCopy(home, cwd) {
+  if (path.dirname(path.resolve(cwd)) !== path.resolve(home) || !/^game-[a-zA-Z0-9]{6}$/.test(path.basename(cwd))) throw Error('Directorio temporal inesperado');
+  await fs.rm(cwd, {recursive:true,force:true,maxRetries:2});
+}
+async function prepare(options, practice = false) {
+  const {home}=options;
   const cwd = await fs.mkdtemp(path.join(home, 'game-'));
+  try {return await prepareCopy(options, practice, cwd);}
+  catch(error) {await discardCopy(home,cwd).catch(()=>{});throw error;}
+}
+async function prepareCopy({library, receipt, runtimeRoot, pluginRoot, rootPath, expected}, practice, cwd){
   const packRoot = path.join(cwd, 'pack');
   // Resolve and verify the actual private copy, never write back to the library.
   for (const name of ['roms', 'scripts', 'artwork', 'pack.json', 'competition-manifest.json']) {
     const src = path.join(library, name);
+    if(name==='artwork' && !(await fs.lstat(src).catch(error=>{if(error.code!=='ENOENT')throw error}))) continue;
     await fs.cp(src, path.join(packRoot, name), {
       recursive: true,
       filter: async (x) => {
@@ -29,6 +39,8 @@ async function prepare({ library, receipt, runtimeRoot, pluginRoot, rootPath, ho
   const raw = JSON.parse(await fs.readFile(path.join(packRoot, 'pack.json'), 'utf8'));
   const { normalized: pack, errors } = normalizePackContract(raw, { packRoot });
   if (errors.length) throw Error(errors.join(' '));
+  if(expected && (expected.packId!==pack.packId || expected.weekId!==pack.weekId || expected.rom!==pack.rom))
+    throw Error('Ha cambiado el pack seleccionado.');
   const checked = await verifyCompetitionManifest({ ...pack, packRoot });
   const { receipt: proof } = validatePackProvenanceReceipt(receipt, {
     packId: pack.packId,
@@ -72,7 +84,7 @@ async function prepare({ library, receipt, runtimeRoot, pluginRoot, rootPath, ho
     '-rompath',
     mame.romDir,
     '-artpath',
-    [mame.artworkDir, path.join(runtimeRoot, 'artwork')].join(';'),
+    [mame.artworkDir, path.join(runtimeRoot, 'artwork')].filter(Boolean).join(';'),
     '-bgfx_path',
     path.join(runtimeRoot, 'bgfx'),
     '-homepath',
@@ -128,4 +140,4 @@ async function prepare({ library, receipt, runtimeRoot, pluginRoot, rootPath, ho
     },
   };
 }
-module.exports = { prepare };
+module.exports = { prepare, discardCopy };

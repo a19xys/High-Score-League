@@ -19,10 +19,10 @@ test("neither config-only MAME nor unsupported packs can spawn", async () => {
   for (const mode of ["practice", "competition"]) {
     for (const pack of [undefined, { packVersion: 1, contract: { version: 2 } }, { packVersion: 2, errors: ["broken"] }]) {
       const config = { ...packV2Config(), pack, mame: { executablePath: "mame.exe", workingDir: "." } };
-      await assert.rejects(launchMame(config, "invaders", mode, () => assert.fail("spawn")), /formato 2/);
+      await assert.rejects(launchMame(config, "invaders", mode, () => assert.fail("spawn")), /formato 2|Competición/);
     }
   }
-  assert.throws(() => buildMameArgs(packV2Config(), "unknown-rom", "competition"), /ROM no soportada/);
+  assert.throws(() => buildMameArgs(packV2Config(), "unknown-rom", "practice"), /ROM no soportada/);
 });
 
 function preparedConfig() {
@@ -127,67 +127,9 @@ test("packVersion 2 practice builds MAME args with shared runtime resources", ()
   assert.equal(launch.args.includes("-plugin"), false);
 });
 
-test("packVersion 2 competition is blocked until capture adapter loading exists", () => {
-  assert.throws(
-    () => buildMameArgs(packV2Config(), "invaders", "competition"),
-    /requiere preparar plugin\/adaptador aislado/
-  );
+test("the practice launcher cannot start a second competition producer",()=>{
+  assert.throws(()=>buildMameArgs(preparedConfig(),"invaders","competition"),/autorización/);
 });
-
-test("packVersion 2 competition uses prepared pluginpath and score plugin", () => {
-  const launch = buildMameArgs(packV2Config({
-    v2PluginRun: {
-      pluginName: "hsl-score",
-      runId: "run-1",
-      runRoot: "C:/HSL/userData/runtime/runs/run-1",
-      pluginSearchDir: "C:/HSL/userData/runtime/runs/run-1/plugins",
-      stagingCandidatesDir: "C:/HSL/userData/runtime/runs/run-1/events/candidates",
-    },
-  }), "invaders", "competition");
-
-  assert.equal(launch.runtime, "external/dev");
-  assert.equal(launch.v2PluginRun.pluginName, "hsl-score");
-  assert.equal(argumentValue(launch.args, "-inipath"), path.join("C:/HSL/userData/runtime/runs/run-1", "ini"));
-  assert.equal(argumentValue(launch.args, "-homepath"), path.join("C:/HSL/userData/runtime/runs/run-1", "home"));
-  assert.equal(argumentValue(launch.args, "-pluginspath"), buildPluginSearchPath("C:/HSL/userData/runtime/runs/run-1/plugins"));
-  assert.equal(argumentValue(launch.args, "-plugin"), "hsl-score");
-  assert.equal(launch.args.includes("-plugins"), true);
-  assert.equal(launch.args.includes("-noplugins"), false);
-});
-
-test("packVersion 2 launch applies mode-specific MAME profile", () => {
-  const config = packV2Config({
-    pack: {
-      ...packV2Config().pack,
-      contract: {
-        ...packV2Config().pack.contract,
-        mame: {
-          ...packV2Config().pack.contract.mame,
-          profiles: {
-            competition: {
-              cfgDir: "C:/Packs/space-invaders/cfg-competition",
-              launchArgs: ["-video", "bgfx", "-bgfx_screen_chains", "crt-geom"],
-            },
-          },
-        },
-      },
-    },
-    v2PluginRun: {
-      pluginName: "hsl-score",
-      runId: "run-1",
-      runRoot: "C:/HSL/userData/runtime/runs/run-1",
-      pluginSearchDir: "C:/HSL/userData/runtime/runs/run-1/plugins",
-      stagingCandidatesDir: "C:/HSL/userData/runtime/runs/run-1/events/candidates",
-    },
-  });
-  const launch = buildMameArgs(config, "invaders", "competition");
-
-  assert.equal(argumentValue(launch.args, "-cfg_directory"), path.join("C:/HSL/userData/runtime/runs/run-1", "cfg"));
-  assert.equal(argumentValue(launch.args, "-video"), "bgfx");
-  assert.equal(argumentValue(launch.args, "-bgfx_screen_chains"), "crt-geom");
-  assert.equal(argumentValue(launch.args, "-bgfx_path"), sharedMameBgfxPath());
-});
-
 test("packVersion 2 BGFX keeps pack artwork before MAME artwork and adds bgfx_path once", () => {
   const config = packV2Config({
     pack: {
@@ -197,7 +139,7 @@ test("packVersion 2 BGFX keeps pack artwork before MAME artwork and adds bgfx_pa
         mame: {
           ...packV2Config().pack.contract.mame,
           profiles: {
-            competition: {
+            practice: {
               launchArgs: ["-video", "bgfx", "-bgfx_screen_chains", "crt-geom"],
             },
           },
@@ -212,7 +154,7 @@ test("packVersion 2 BGFX keeps pack artwork before MAME artwork and adds bgfx_pa
       stagingCandidatesDir: "C:/HSL/userData/runtime/runs/run-1/events/candidates",
     },
   });
-  const launch = buildMameArgs(config, "invaders", "competition");
+  const launch = buildMameArgs(config, "invaders", "practice");
 
   assert.equal(launch.args[launch.args.indexOf("-artpath") + 1], packArtworkPath());
   assert.equal(launch.args[launch.args.indexOf("-bgfx_path") + 1], sharedMameBgfxPath());
@@ -229,7 +171,7 @@ test("packVersion 2 rejects pack-controlled bgfx_path", () => {
         mame: {
           ...packV2Config().pack.contract.mame,
           profiles: {
-            competition: {
+            practice: {
               launchArgs: ["-video", "bgfx", "-bgfx_path", explicitBgfxPath],
             },
           },
@@ -244,7 +186,7 @@ test("packVersion 2 rejects pack-controlled bgfx_path", () => {
       stagingCandidatesDir: "C:/HSL/userData/runtime/runs/run-1/events/candidates",
     },
   });
-  assert.throws(() => buildMameArgs(config, "invaders", "competition"), /opcion reservada -bgfx_path/);
+  assert.throws(() => buildMameArgs(config, "invaders", "practice"), /opcion reservada -bgfx_path/);
 });
 
 test("packVersion 2 practice ignores competition-only video profile", () => {
@@ -279,7 +221,7 @@ test("packVersion 2 practice ignores competition-only video profile", () => {
   assert.equal(launch.args.includes("-noplugins"), true);
 });
 
-test("a shared visual profile produces the same crt-geom argv in Practice and Competition", () => {
+test("Practice applies the shared crt-geom profile once", () => {
   const base = packV2Config();
   const runRoot = "C:/HSL/userData/runtime/runs/run-visual";
   const config = packV2Config({
@@ -306,20 +248,13 @@ test("a shared visual profile produces the same crt-geom argv in Practice and Co
     },
   });
   const practice = buildMameArgs(config, "invaders", "practice");
-  const competition = buildMameArgs(config, "invaders", "competition");
-  for (const launch of [practice, competition]) {
+
+  for (const launch of [practice]) {
     assert.equal(launch.args.filter((value) => value === "-video").length, 1);
     assert.equal(argumentValue(launch.args, "-video"), "bgfx");
     assert.equal(launch.args.filter((value) => value === "-bgfx_screen_chains").length, 1);
     assert.equal(argumentValue(launch.args, "-bgfx_screen_chains"), "crt-geom");
   }
-});
-
-test("packVersion 2 competition pluginpath exposes only the isolated run root", () => {
-  const pluginSearchPath = buildPluginSearchPath("C:/HSL/userData/runtime/runs/run-1/plugins");
-
-  assert.equal(pluginSearchPath, "C:/HSL/userData/runtime/runs/run-1/plugins");
-  assert.equal(pluginSearchPath.includes(path.join("C:/HSL/runtime/mame", "plugins")), false);
 });
 
 test("packVersion 2 keeps every mutable output outside the installed runtime", () => {
@@ -334,28 +269,6 @@ test("packVersion 2 keeps every mutable output outside the installed runtime", (
     assert.equal(relative === "" || (!relative.startsWith("..") && !path.isAbsolute(relative)), false, `${option}=${value}`);
   }
   assert.equal(launch.cwd.startsWith(runtimeRoot), false);
-});
-
-test("competition inipath cannot inherit plugin.ini from the runtime", () => {
-  const runRoot = "C:/HSL/userData/runtime/runs/run-isolated";
-  const launch = buildMameArgs(packV2Config({
-    v2PluginRun: {
-      pluginName: "hsl-score",
-      runId: "run-isolated",
-      runRoot,
-      pluginSearchDir: path.join(runRoot, "plugins"),
-      stagingCandidatesDir: path.join(runRoot, "events", "candidates"),
-    },
-  }), "invaders", "competition");
-  assert.equal(argumentValue(launch.args, "-inipath"), path.join(runRoot, "ini"));
-  assert.notEqual(argumentValue(launch.args, "-inipath"), "C:/HSL/runtime/mame");
-  assert.equal(launch.args.includes("-plugins"), true);
-  assert.equal(argumentValue(launch.args, "-plugin"), "hsl-score");
-  assert.equal(argumentValue(launch.args, "-ctrlr"), "hsl-competition");
-  assert.equal(argumentValue(launch.args, "-ctrlrpath"), path.join(runRoot, "ctrlr"));
-  for (const flag of ["-norewind", "-noautosave", "-nocheat", "-noconsole", "-nohttp", "-throttle", "-norefreshspeed", "-nosyncrefresh"]) {
-    assert.equal(launch.args.includes(flag), true, flag);
-  }
 });
 
 test("pack minimum MAME version blocks an older runtime", () => {
@@ -390,12 +303,6 @@ test("packVersion 2 launch requires an existing romDir before spawn", async () =
     }),
     /directorio de ROMs/
   );
-});
-
-test("competition defaults to the hsl-score plugin without pluginName", () => {
-  const config = preparedConfig();
-  delete config.pack.contract.capture.pluginName;
-  assert.equal(buildMameArgs(config, "invaders", "competition").pluginName, DEFAULT_PLUGIN_NAME);
 });
 
 test("launchMame uses spawn with inherited stdio and returns the exit code", async (t) => {
@@ -458,63 +365,22 @@ test("launchMameDetailed captures stdout and stderr tails", async (t) => {
   assert.deepEqual(result.stderrLines, ["Lua warning"]);
 });
 
-test("printLaunchSummary explains competition and practice plugin behavior", () => {
+test("printLaunchSummary explains practice plugin behavior", () => {
   const lines = [];
   const originalLog = console.log;
   console.log = (line = "") => lines.push(String(line));
 
   try {
-    printLaunchSummary(buildMameArgs(preparedConfig(), "invaders", "competition"));
+
     printLaunchSummary(buildMameArgs(packV2Config(), "invaders", "practice"));
   } finally {
     console.log = originalLog;
   }
 
   const output = lines.join("\n");
-  assert.match(output, /Modo: competicion/);
-  assert.match(output, /Plugin: hsl-score activado explicitamente/);
-  assert.match(output, /Modo: practica/);
-  assert.match(output, /Plugins: desactivados explicitamente para practica/);
-  assert.match(output, /Args: invaders .*?-plugin hsl-score/);
-  assert.doesNotMatch(output, /podria cargarlo igualmente/);
-});
-
-test("printLaunchSummary shows final competition profile args", () => {
-  const lines = [];
-  const originalLog = console.log;
-  console.log = (line = "") => lines.push(String(line));
-
-  try {
-    const config = packV2Config({
-      pack: {
-        ...packV2Config().pack,
-        contract: {
-          ...packV2Config().pack.contract,
-          mame: {
-            ...packV2Config().pack.contract.mame,
-            profiles: {
-              competition: {
-                launchArgs: ["-video", "bgfx", "-bgfx_screen_chains", "crt-geom"],
-              },
-            },
-          },
-        },
-      },
-      v2PluginRun: {
-        pluginName: "hsl-score",
-        runId: "run-1",
-        runRoot: "C:/HSL/userData/runtime/runs/run-1",
-        pluginSearchDir: "C:/HSL/userData/runtime/runs/run-1/plugins",
-        stagingCandidatesDir: "C:/HSL/userData/runtime/runs/run-1/events/candidates",
-      },
-    });
-
-    printLaunchSummary(buildMameArgs(config, "invaders", "competition"));
-  } finally {
-    console.log = originalLog;
-  }
-
-  assert.match(lines.join("\n"), /Args: .* -video bgfx -bgfx_screen_chains crt-geom /);
+  assert.match(output,/Modo: practice/);
+  assert.match(output,/Plugins: desactivados/);
+  assert.match(output,/-noplugins/);
 });
 
 test("packVersion 2 launch requires the concrete ROM zip before spawn", async () => {

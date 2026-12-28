@@ -154,6 +154,9 @@ async function runCompetitionPlayPreflight(options = {}) {
   }
 
   const publicState = currentState.weekCapability?.publicState;
+  if (currentState.weekCapability?.reason === "protocol-unavailable") {
+    return blockedResult(currentState, "Esta edición no admite competición con esta versión del launcher. Puedes practicar.", undefined, "protocol-unavailable");
+  }
   if (publicState !== "active") {
     return blockedResult(currentState, weekBlockMessage(publicState), undefined, `week-${publicState || "unknown"}`);
   }

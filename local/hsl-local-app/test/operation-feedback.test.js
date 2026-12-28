@@ -287,7 +287,7 @@ test("every automatic busy overlay entry point uses the common lifecycle", async
     "detect-library-location", "import-pack-zip", "import-pack-folder",
     "choose-shared-mame-runtime", "open-pack-directory", "open-shared-mame-runtime", "rescan-pack-directory",
     "open-membership-url", "open-manual", "refresh-connectivity", "check-membership", "diagnose", "play",
-    "practice", "force-account-sync", "force-ranking-refresh", "restore-failed", "confirm-forget-account",
+    "practice", "force-account-sync", "force-ranking-refresh", "confirm-forget-account",
   ]) {
     const start = app.indexOf(`if (action === "${action}")`);
     const next = app.indexOf('\n    if (action === "', start + 1);

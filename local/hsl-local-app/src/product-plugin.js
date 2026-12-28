@@ -3,7 +3,7 @@ const path = require("node:path");
 const { APP_DIR } = require("./config");
 const { getProductRuntime } = require("./product-runtime");
 
-const TOP_LEVEL_PLUGIN_FILES = ["init.lua", "plugin.json", "config.example.lua", "hsl-plugin-integrity.json"];
+const TOP_LEVEL_PLUGIN_FILES = ["init.lua", "plugin.json", "hsl-plugin-integrity.json"];
 const PLUGIN_SOURCE_DIRS = ["core", "games"];
 
 function getRepoPluginDir(appDir = APP_DIR, options = {}) {

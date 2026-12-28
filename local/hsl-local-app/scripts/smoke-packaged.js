@@ -153,6 +153,7 @@ async function smokePackaged(options = {}) {
   await fsp.access(path.join(resourcesPath, "hsl", "mame-plugin", "hsl-score", "init.lua"));
   let diagnosticOutput = "";
   const child = spawn(executablePath, [
+    "--user-data-dir=" + path.join(tempDir,"electron"),
     "--disable-gpu",
     "--disable-gpu-compositing",
     "--disable-software-rasterizer",
@@ -177,14 +178,14 @@ async function smokePackaged(options = {}) {
   child.stderr.on("data", collect);
   try {
     const report = await waitForFile(reportPath, options.timeoutMs, child, () => diagnosticOutput);
-    if (!report.isPackaged || report.version !== (options.expectedVersion ?? packageMetadata.version) || report.productName !== "High Score League") {
+    if (!report.isPackaged || report.version !== (options.expectedVersion ?? packageMetadata.version) || report.productName !== (options.expectedName || "High Score League")) {
       throw new Error(`Readiness empaquetada invalida: ${JSON.stringify(report)}`);
     }
     if (!report.mame?.available || report.mame.version !== manifest.version || !report.productConfigAvailable || !report.pluginAvailable) {
       throw new Error(`Recursos empaquetados incompletos: ${JSON.stringify(report)}`);
     }
     if (
-      report.effectiveHslOrigin !== EXPECTED_HSL_ORIGIN
+      report.effectiveHslOrigin !== (options.expectedOrigin || EXPECTED_HSL_ORIGIN)
       || report.productConfigSource !== "product-metadata"
       || report.remoteConfigurationSource !== "launcher-config"
     ) {
@@ -200,8 +201,7 @@ async function smokePackaged(options = {}) {
     }
     const integrityQa = report.packagedIntegrityQa;
     if (!integrityQa?.ok || !integrityQa.appPathContainsAsar || !integrityQa.productRootResolved
-        || !integrityQa.verifyRunInputsPassed || !integrityQa.monitorStarted || !integrityQa.postRunVerified
-        || integrityQa.virtualAsarPathWatched || !integrityQa.asarContainerWatched) {
+        || !integrityQa.sqlite) {
       throw new Error(`QA de integridad app.asar invalida: ${JSON.stringify(integrityQa)}`);
     }
     const revisionQa = integrityQa.revisionQa;

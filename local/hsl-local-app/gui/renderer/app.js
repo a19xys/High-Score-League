@@ -1808,9 +1808,9 @@ function resultToLog(title, response) {
       ? "Pack activado desde biblioteca."
       : "No se pudo activar el pack desde biblioteca."),
     "play-competition": ok
-      ? "MAME se cerró correctamente. La cola local se ha actualizado."
+      ? "Partida finalizada. Consulta Actividad."
       : response.mameSpawned === true
-        ? "MAME terminó con aviso. Si jugaste una partida, revisa la cola local."
+        ? response.summary || "MAME terminó con aviso. Consulta Actividad."
         : response.summary || lines[0] || "No se pudo abrir la competición.",
     practice: ok
       ? "Práctica cerrada. No se activó el plugin de puntuación desde el launcher."
@@ -1820,9 +1820,6 @@ function resultToLog(title, response) {
       : "No se pudo conectar con High Score League."),
     refresh: "Estado local actualizado.",
     "rescan-pack-directory": response.summary || "Biblioteca reescaneada.",
-    "restore-failed": ok
-      ? "Puntuación restaurada a pendientes. Puedes reintentar cuando el problema esté corregido."
-      : "No se pudo restaurar la puntuación.",
     "switch-account": response.summary || (ok
       ? "Cuenta cambiada. La cola visible corresponde a esta cuenta y pack."
       : "No se pudo cambiar de cuenta."),
@@ -2549,10 +2546,6 @@ function bindActions() {
       runAction(action, "Comprobando rankings", "Forzar comprobacion de rankings", () => window.hslLauncher.requestRankingCapabilitiesRefresh());
     }
 
-    if (action === "restore-failed") {
-      const filename = button.dataset.filename;
-      runAction(action, "Restaurando", "Restaurar a pendientes", () => window.hslLauncher.restoreFailed(filename));
-    }
 
     if (action === "remove-known-account") {
       const userId = button.dataset.userId;

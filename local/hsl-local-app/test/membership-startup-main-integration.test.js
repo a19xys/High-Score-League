@@ -41,7 +41,7 @@ test("checking snapshots and final results use the existing monotonic authority"
 
   assert.match(main, /reserveRevision: \(\) => launcherStateAuthority\.reserveRevision\(\)/);
   assert.match(main, /launcherStateAuthority\.publishSnapshot\(preferenceState, resolution\.revision\)/);
-  assert.match(main, /publish\(state, resolution\) \{[\s\S]*if \(!launcherStateAuthority\.acceptEffects\(resolution\.revision\)\) return;/);
+  assert.match(main, /publish\(state, resolution\) \{[\s\S]*if \(!launcherStateAuthority\.acceptEffects\(resolution\.revision\)\) \{[\s\S]*?if \(resolution\.phase === "result" && !membershipCoordinationPaused\(\)\) await publishWeekCapabilityState\(\);\s*return;\s*\}\s*const syncedState = syncRemoteContext\(state,/);
   assert.match(main, /sendRendererEvent\("launcher:state"/);
   assert.match(coordinator, /contextCurrent: true/);
   assert.match(coordinator, /accountId:[\s\S]*instanceKey:[\s\S]*weekId:/);

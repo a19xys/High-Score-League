@@ -65,7 +65,6 @@ contextBridge.exposeInMainWorld("hslLauncher", {
   resolveThemeBootstrap: (legacyTheme) => ipcRenderer.sendSync("launcher:resolve-theme-bootstrap", legacyTheme),
   requestRankingCapabilitiesRefresh: invoke("launcher:request-ranking-capabilities-refresh"),
   rescanPackDirectory: invoke("launcher:rescan-pack-directory"),
-  restoreFailed: (filename) => ipcRenderer.invoke("launcher:restore-failed", filename),
   setLibraryPreferences: (patch) => ipcRenderer.invoke("launcher:set-library-preferences", patch),
   setTheme: (theme, scopeKey) => ipcRenderer.invoke("launcher:set-theme", { scopeKey, theme }),
   startupTheme: Object.freeze({

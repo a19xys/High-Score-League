@@ -9,7 +9,7 @@ const source = (relative) => fsp.readFile(path.join(root, relative), "utf8");
 test("product flows resolve canonical sessions and never refresh or persist legacy copies", async () => {
   const [membership, submission, launcher, auth] = await Promise.all([
     source("src/season-membership.js"),
-    source("src/submission-service.js"),
+    source("src/attempt/launcher.cjs"),
     source("gui/launcher-service.js"),
     source("src/auth.js"),
   ]);
@@ -27,14 +27,13 @@ test("legacy session path is confined to configuration, migration, compatibility
     source("src/account-session-repository.js"),
     source("src/auth.js"),
     source("gui/main.js"),
-    source("src/pending-auto-submit-coordinator.js"),
+    source("src/attempt/launcher.cjs"),
   ]);
   assert.match(repository, /config\.sessionFileAbs/);
   assert.doesNotMatch(auth, /sessionFileAbs[^\n]*(read|write|unlink)/);
   assert.doesNotMatch(main, /session\.json|sessionFileAbs/);
-  assert.match(coordinator, /context\.userId, context\.index\?\.revision, context\.sessionRevision/);
-  assert.match(coordinator, /reachabilityGeneration/);
-  assert.doesNotMatch(coordinator.slice(coordinator.indexOf("pendingAutoSubmitGuardKey"), coordinator.indexOf("pendingAutoSubmitExecutionKey")), /reachabilityGeneration/);
+  assert.match(coordinator, /config.hslOrigin, config.supabaseUrl, owner/);
+  assert.doesNotMatch(coordinator,/sessionFileAbs/);
 });
 
 test("normal auth never resets auto-submit guards and connectivity authority remains closed", async () => {
@@ -44,8 +43,6 @@ test("normal auth never resets auto-submit guards and connectivity authority rem
     source("src/connectivity-service.js"),
   ]);
   assert.doesNotMatch(auth, /resetGuards|cancelCurrentRun/);
-  assert.equal((main.match(/\.resetGuards\(/g) || []).length, 1);
-  assert.match(main, /resetGuards\("development-force"\)/);
   assert.doesNotMatch(main, /markReachable/);
   assert.doesNotMatch(connectivity, /markReachable/);
 });

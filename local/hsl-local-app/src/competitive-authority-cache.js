@@ -49,6 +49,7 @@ function publicWeekStateAt(entry = {}, nowMs = Date.now()) {
   if (entry.seasonStatus === "completed" || entry.publicState === "closed" || ["closed", "published"].includes(entry.derivedStatus)) {
     return "closed";
   }
+  if (entry.reason === "protocol-unavailable") return "inactive";
   if (entry.seasonStatus && entry.seasonStatus !== "active") return "inactive";
   const opensAt = Date.parse(entry.publicStartAt || "");
   const closesAt = Date.parse(entry.finalDeadlineAt || "");
@@ -122,7 +123,8 @@ function normalizeWeekEntry(entry, parsed) {
   const publishedPackKnown = Object.hasOwn(entry || {}, "publishedPackId")
     && (entry.publishedPackId === null || isRemotePackId(entry.publishedPackId));
   return {
-    canPlayCompetition: entry.publicState === "active",
+    ...(entry.attemptProtocol === 1 ? { attemptProtocol: 1 } : {}),
+    canPlayCompetition: entry.publicState === "active" && entry.attemptProtocol === 1,
     checkedAt,
     conclusive: true,
     derivedStatus: safePart(entry.derivedStatus),
@@ -328,7 +330,7 @@ function createWeekCapabilityCache(config = {}, options = {}) {
       const publicState = publicWeekStateAt(entry, nowMs);
       return {
         ...entry,
-        canPlayCompetition: publicState === "active",
+        canPlayCompetition: publicState === "active" && entry.attemptProtocol === 1,
         confirmedPublicState: entry.publicState,
         lastKnownPublicState: publicState,
         nextBoundaryAt: nextWeekBoundaryAt(entry, nowMs),
