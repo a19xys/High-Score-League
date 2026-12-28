@@ -12,9 +12,11 @@ function jsonError(error: string, status = 400) {
 }
 
 export async function PATCH(request: NextRequest, { params }: RouteContext) {
-  if(process.env.HSL_F3_LAB==="local"){
-    const {attemptRequest}=await import("@/lib/api/attempts");
-    return attemptRequest(request,"moderate",(await params).submissionId);
+  // The attempt API independently verifies the authenticated administrator inside the transaction.
+  const body = await request.clone().json().catch(() => null);
+  if (body && ("reason" in Object(body) || "operation" in Object(body))) {
+    const { attemptRequest } = await import("@/lib/api/attempts");
+    return attemptRequest(request, "moderate", (await params).submissionId);
   }
   const auth = await requireAdmin();
 
@@ -39,6 +41,7 @@ export async function PATCH(request: NextRequest, { params }: RouteContext) {
     .from("submissions")
     .update({ is_valid: payload.isValid })
     .eq("id", submissionId)
+    .or("competition_integrity_version.is.null,competition_integrity_version.neq.3")
     .select("id,is_valid")
     .maybeSingle<{ id: string; is_valid: boolean }>();
 

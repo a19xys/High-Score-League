@@ -1,3 +1,4 @@
+import { createBearerAuthenticatedClient, createCookieAuthenticatedClient } from '@/lib/auth/request-client';
 import { Pool, type PoolClient } from 'pg';
 import { createHash, createPublicKey, randomUUID, verify } from 'node:crypto';
 
@@ -26,34 +27,31 @@ function publicKey(s: string) {
   requireValue(b.length === 44 && b.subarray(0, 12).toString('hex') === '302a300506032b6570032100', 'KEY');
   return createPublicKey({ key: b, type: 'spki', format: 'der' });
 }
-// F3 uses a disposable, loopback-only PG database and separate temporary player credentials.
-export async function inLab<T>(work: (c: PoolClient) => Promise<T>) {
-  const password = process.env.HSL_F3_API_PASSWORD;
+// Server-only connection to the same Supabase project as Auth. No session state survives commit.
+async function transaction<T>(work: (c: PoolClient) => Promise<T>) {
+  const dsn = process.env.HSL_ATTEMPT_DATABASE_URL;
+  requireValue(dsn, 'DISABLED', 503);
+  const url = new URL(dsn);
   requireValue(
-    password && process.env.HSL_F3_LAB === 'local' && !process.env.NEXT_PUBLIC_SUPABASE_URL,
-    'DISABLED',
-    404,
+    ['postgres:', 'postgresql:'].includes(url.protocol) && !url.search && !url.hash,
+    'CONFIG',
+    503,
   );
-  pool ??= new Pool({
-    host: '127.0.0.1',
-    port: 56643,
-    database: 'hsl_f3',
-    user: 'f3_web',
-    password,
-    ssl: false,
-    max: 6,
-    connectionTimeoutMillis: 3000,
-  });
+  if (!pool) {
+    pool = new Pool({
+      connectionString: dsn,
+      ssl: url.hostname === '127.0.0.1' ? false : { rejectUnauthorized: true },
+      max: 4,
+      connectionTimeoutMillis: 4000,
+      idleTimeoutMillis: 15000,
+    });
+    pool.on('error', () => console.error('attempt pool: idle connection lost'));
+  }
   const c = await pool.connect();
   try {
     await c.query('begin');
-    const {
-      rows: [r],
-    } = await c.query(
-      "select current_database()='hsl_f3' and inet_server_addr()='127.0.0.1'::inet and inet_server_port()=56643 and current_user='f3_web' as isolated",
-    );
-    requireValue(r.isolated, 'DESTINATION', 503);
     await c.query('set local role service_role');
+    await c.query(`set local statement_timeout = '6s'`);
     const result = await work(c);
     await c.query('commit');
     return result;
@@ -77,11 +75,7 @@ async function open(c: PoolClient, owner: string, data: RequestFields) {
   requireValue(uuid(request) && uuid(week), 'REQUEST');
   publicKey(pub);
   const rules = profiles.get(profile);
-  requireValue(
-    rules && data.client === '0.3.1',
-    'PROFILE',
-    422,
-  );
+  requireValue(rules && data.client === '0.3.2', 'PROFILE', 422);
   const {
     rows: [p],
   } = await c.query(
@@ -91,7 +85,9 @@ async function open(c: PoolClient, owner: string, data: RequestFields) {
     join public.season_memberships m on m.season_id=s.id and m.player_id=$1 and m.status='active'
     join public.week_competition_policies p on p.week_id=w.id and p.mode='attempt'
     join public.launcher_packs k on k.week_id=w.id and k.pack_id=p.launcher_pack_id
-    where w.id=$2 and s.status='active' and w.status in ('active','frozen') and p.rom_name=$5
+    where w.id=$2 and s.status='active' and w.status <> 'published' and w.public_start_at is not null and w.final_deadline_at is not null and p.rom_name=$5
+     and w.game_id is not null and not exists (select 1 from public.weekly_results where week_id=w.id)
+     and (w.public_freeze_at is null or w.public_freeze_at between w.public_start_at and w.final_deadline_at)
      and p.mame_version='0.287' and p.plugin_version='0.4.0'
      and clock_timestamp()>=s.starts_at and clock_timestamp()<s.ends_at and w.final_deadline_at<=s.ends_at
      and k.status='published' and k.pack_id=$3 and k.competition_manifest_sha256=$4
@@ -104,8 +100,8 @@ async function open(c: PoolClient, owner: string, data: RequestFields) {
   } = await c.query(
     `with clock as (select date_trunc('milliseconds',clock_timestamp()) ts),
     limits as (select ts,hsl_attempt.window_at(ts,$11,$8) h from clock)
-    insert into hsl_attempt.sessions(request_id,player_id,week_id,pack_id,manifest,policy,profile,public_key,issued,until_at,deliver_by,hide_at)
-    select $1,$2,$3,$4,$5,$6,$7,$9,ts,h,h+interval '24 hours',$10 from limits where ts<h
+    insert into hsl_attempt.sessions(request_id,player_id,week_id,pack_id,manifest,policy,profile,public_key,issued,until_at,deliver_by,hide_at,client_version)
+    select $1,$2,$3,$4,$5,$6,$7,$9,ts,h,h+interval '24 hours',$10,$12 from limits where ts<h
     on conflict(player_id,request_id) do nothing returning *`,
     [
       request,
@@ -119,6 +115,7 @@ async function open(c: PoolClient, owner: string, data: RequestFields) {
       pub,
       p.public_freeze_at,
       p.public_start_at,
+      data.client,
     ],
   );
   const grant =
@@ -131,7 +128,8 @@ async function open(c: PoolClient, owner: string, data: RequestFields) {
     ).rows[0];
   requireValue(grant, 'NOT_ELIGIBLE', 403);
   requireValue(
-    grant.public_key === pub &&
+    grant.client_version === data.client &&
+      grant.public_key === pub &&
       grant.week_id === week &&
       grant.policy === p.policy_fingerprint &&
       grant.profile === profile &&
@@ -274,7 +272,7 @@ async function submit(c: PoolClient, owner: string, data: RequestFields) {
   } = await c.query(
     `insert into public.submissions(id,week_id,player_id,score,source,rom_name,mame_version,client_version,detected_at,
     launcher_pack_id,competition_integrity_version,competition_manifest_sha256,competition_policy_fingerprint,duplicate_key)
-    values ($1,$2,$3,$4,'mame_memory',$10,'0.287','0.3.1',$5,$6,3,$7,$8,$9) returning submitted_at`,
+    values ($1,$2,$3,$4,'mame_memory',$10,'0.287',$11,$5,$6,3,$7,$8,$9) returning submitted_at`,
     [
       receipt,
       g.week_id,
@@ -286,6 +284,7 @@ async function submit(c: PoolClient, owner: string, data: RequestFields) {
       g.policy,
       'hsl:attempt:' + sha(run + '/' + n),
       rules.rom,
+      g.client_version ?? '0.3.1',
     ],
   );
   return {
@@ -302,9 +301,16 @@ export async function attemptRequest(
   let data: RequestFields = {};
   let owner: string | undefined;
   try {
-    requireValue(req.headers.get('host') === '127.0.0.1:36643', 'ORIGIN', 403);
-    const token = req.headers.get('authorization')?.match(/^Bearer ([0-9a-f]{64})$/)?.[1];
-    requireValue(token, 'AUTH', 401);
+    const admin = action === 'moderate' || action === 'revoke';
+    const client =
+      admin && !req.headers.has('authorization')
+        ? await createCookieAuthenticatedClient()
+        : createBearerAuthenticatedClient(req);
+    requireValue(client, 'AUTH', 401);
+    const auth = await client.auth.getUser();
+    if (auth.error && (!auth.error.status || auth.error.status >= 500)) throw Error('Auth unavailable');
+    requireValue(!auth.error && auth.data.user?.id, 'AUTH', 401);
+    const userId = auth.data.user.id;
     requireValue(
       req.headers.get('content-type') === 'application/json' &&
         Number(req.headers.get('content-length')) <= 12000,
@@ -332,13 +338,12 @@ export async function attemptRequest(
         keys.every((k) => fields.includes(k) && ['string', 'number', 'boolean'].includes(typeof data[k])),
       'FORMAT',
     );
-    const result = await inLab(async (c) => {
+    const result = await transaction(async (c) => {
       const {
         rows: [actor],
       } = await c.query(
-        `select actor,is_admin from hsl_lab.tokens join public.profiles on actor=id
-        where expires>clock_timestamp() and digest=$1 and anonymized_at is null for share of profiles`,
-        [sha(token)],
+        'select id as actor,is_admin from public.profiles where id=$1 and anonymized_at is null for share',
+        [userId],
       );
       requireValue(actor, 'AUTH', 401);
       owner = actor.actor;
@@ -405,4 +410,21 @@ export async function attemptRequest(
     console.error('attempt transaction', (e as { code?: string }).code);
     return Response.json({ ok: false, code: 'UNAVAILABLE' }, { status: 503 });
   }
+}
+
+// Only the authenticated admin page calls this. Keep keys, envelopes and player data private.
+export async function attemptModeration(week: string, actor: string) {
+  return transaction(async (c) => {
+    const { rows } = await c.query<{ id: string; run: string; n: number; revoked: boolean; review: boolean }>(
+      `
+      select r.submission_id id,r.session_id run,r.ordinal n,s.revoked_at is not null revoked,
+        coalesce((select kind='review' from hsl_attempt.actions a
+          where a.submission_id=r.submission_id order by seq desc limit 1),false) review
+      from hsl_attempt.results r join hsl_attempt.sessions s on s.id=r.session_id
+      where s.week_id=$1 and exists(select from public.profiles where id=$2 and is_admin and anonymized_at is null)
+    `,
+      [week, actor],
+    );
+    return new Map(rows.map((row) => [row.id, row]));
+  });
 }

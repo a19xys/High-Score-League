@@ -146,5 +146,5 @@ test("post-MAME no afirma que un terminal rejected se haya enviado", async () =>
     launcher.indexOf("async function playPractice"),
   );
   assert.doesNotMatch(playCompetition, /puntuaci[oó]n enviada|enviada correctamente/i);
-  assert.match(playCompetition, /captura\(s\) nueva\(s\) movida\(s\) a la cola/);
+  assert.match(playCompetition, /attempts\.play/);
 });

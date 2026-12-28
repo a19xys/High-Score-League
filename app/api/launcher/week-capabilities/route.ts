@@ -125,6 +125,14 @@ async function handleLauncherWeekCapabilities(
     console.error(JSON.stringify({ event: "launcher-week-query-failed", requestId, stage: "launcher-packs-invalid", timestamp: new Date().toISOString() }));
     return json({ ok: false, code: "WEEK_PACK_QUERY_FAILED", error: "No se pudo comprobar la competicion." }, 503);
   }
+  // Old launchers infer playability from publicState alone. Keep pack discovery available when the protocol is incompatible.
+  const policies = publishedPackIds.size
+    ? await supabase.from("week_competition_policies").select("week_id,mode,launcher_pack_id").in("week_id", [...publishedPackIds.keys()])
+    : { data: [], error: null };
+  if (policies.error) return json({ ok: false, code: "WEEK_POLICY_QUERY_FAILED" }, 503);
+  const modes = new Map((policies.data || []).filter(p => publishedPackIds.get(p.week_id) === p.launcher_pack_id)
+    .map(p => [p.week_id, p.mode]));
+  const attempts = request.headers.get("x-hsl-attempt-protocol") === "1";
   return json({
     version: LAUNCHER_WEEK_CONTRACT_VERSION,
     build: deployment.build,
@@ -138,6 +146,16 @@ async function handleLauncherWeekCapabilities(
       requests: validated.requests,
       seasons: seasonQuery.data || [],
       weeks: rawWeeks,
+    }).map(result => {
+      const mode = modes.get(result.weekId);
+      const compatible = attempts ? mode === "attempt" : mode === "protected_v2";
+      if (result.publicState !== "active") return result;
+      if (!compatible) return {
+        ...result, publicState: "inactive", reason: "protocol-unavailable", canPlayCompetition: false,
+        // Clients before 0.3.2 recalculate "active" from the opening timestamp even when disabled.
+        publicStartAt: attempts ? result.publicStartAt : null,
+      };
+      return attempts ? { ...result, attemptProtocol: 1, minimumClientVersion: "0.3.2" } : result;
     }),
   });
 }

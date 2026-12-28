@@ -1,3 +1,4 @@
+import { attemptModeration } from "@/lib/api/attempts";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import {
@@ -81,6 +82,7 @@ export default async function AdminWeekPage({ params }: AdminWeekPageProps) {
     );
   }
 
+  const attempts = process.env.HSL_ATTEMPT_DATABASE_URL ? await attemptModeration(weekId,auth.userId) : null;
   const dateLabel =
     data.week.startsAt && data.week.endsAt
       ? formatCompactDateRange(data.week.startsAt, data.week.endsAt)
@@ -278,6 +280,7 @@ export default async function AdminWeekPage({ params }: AdminWeekPageProps) {
                   </td>
                   <td className="whitespace-nowrap px-4 py-4">
                     <SubmissionValidityButton
+                      attempt={attempts?.get(submission.id)}
                       isValid={submission.valid}
                       submissionId={submission.id}
                     />

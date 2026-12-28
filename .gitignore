@@ -43,3 +43,6 @@ cfg/
 sta/
 snap/
 inp/
+
+# Supabase CLI local state
+/supabase/.temp/

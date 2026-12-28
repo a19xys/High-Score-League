@@ -236,7 +236,9 @@ test("the two authenticated admin flows need only is_valid, is_hidden and SELECT
     read("lib", "admin", "reconcile-week.ts"),
   ]);
   assert.match(adminRoute, /\.update\(\{ is_valid: payload\.isValid \}\)[\s\S]*\.select\("id,is_valid"\)/i);
-  assert.doesNotMatch(adminRoute, /\.delete\(\)|competition_|week_id|player_id|score:/i);
+  const legacyOnly = '.or("competition_integrity_version.is.null,competition_integrity_version.neq.3")';
+  assert.ok(adminRoute.includes(legacyOnly));
+  assert.doesNotMatch(adminRoute.replace(legacyOnly, ""), /\.delete\(\)|competition_|week_id|player_id|score:/i);
   assert.match(reconcile, /\.update\(\{ is_hidden: false \}\)/i);
   assert.match(reconcile, /\.update\(\{ is_hidden: true \}\)/i);
   assert.doesNotMatch(reconcile, /\.from\("submissions"\)[\s\S]{0,120}\.delete\(\)/i);

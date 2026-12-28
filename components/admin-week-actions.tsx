@@ -150,36 +150,52 @@ export function WeeklyResultsActions({
 
 export function SubmissionValidityButton({
   submissionId,
+  attempt,
   isValid,
 }: {
   submissionId: string;
+  attempt?: {run:string;n:number;revoked:boolean;review:boolean};
   isValid: boolean;
 }) {
   const router = useRouter();
   const [message, setMessage] = useState<string | null>(null);
   const [isPending, startTransition] = useTransition();
 
-  function updateValidity(nextValue: boolean) {
+  const [reason,setReason]=useState("");
+  function updateValidity(nextValue: boolean, operation="validity") {
     setMessage(null);
+    if(attempt && !reason.trim()) return setMessage("Escribe el motivo de la decisión.");
+    const revoke=operation==="revoke" && attempt;
     startTransition(async () => {
-      const response = await fetch(`/api/admin/submissions/${submissionId}`, {
+      const endpoint = revoke ? `/api/admin/competition-sessions/${attempt.run}` : `/api/admin/submissions/${submissionId}`;
+      const response = await fetch(endpoint, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ isValid: nextValue }),
+        body: JSON.stringify(revoke ? {reason} : attempt ? {reason,operation,isValid:nextValue} : {isValid:nextValue}),
       });
-      const payload = (await response.json()) as { ok: boolean; error?: string };
+      const payload = (await response.json()) as { ok: boolean; error?: string;code?: string };
 
       if (!response.ok || !payload.ok) {
-        setMessage(payload.error ?? "No se pudo actualizar la submission.");
+        setMessage(payload.error ?? payload.code ?? "No se pudo actualizar la submission.");
         return;
       }
 
+      setReason("");
       router.refresh();
     });
   }
 
   return (
     <div className="space-y-1">
+      {attempt ? <div className="grid gap-1">
+        <small>Intento {attempt.n} · {attempt.run.slice(0,8)}{attempt.revoked ? " · Sesión revocada" : ""}</small>
+        <input aria-label="Motivo de la decisión" className="rounded border bg-transparent p-2 theme-border" maxLength={500}
+          value={reason} onChange={event=>setReason(event.target.value)} placeholder="Motivo de la decisión" />
+        <button type="button" disabled={isPending} onClick={()=>updateValidity(isValid,attempt.review?"resolve":"review")}>
+          {attempt.review?"Cerrar revisión":"Abrir revisión"}
+        </button>
+        {!attempt.revoked && <button type="button" disabled={isPending} onClick={()=>updateValidity(isValid,"revoke")}>Revocar sesión</button>}
+      </div> : null}
       <button
         className="rounded-md border px-3 py-2 text-xs font-semibold theme-border theme-hover disabled:cursor-not-allowed disabled:opacity-50"
         disabled={isPending}

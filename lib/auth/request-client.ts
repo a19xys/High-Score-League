@@ -12,7 +12,7 @@ export async function createCookieAuthenticatedClient() {
   return createSupabaseServerClient();
 }
 
-export function createBearerAuthenticatedClient(request: NextRequest) {
+export function createBearerAuthenticatedClient(request: Request) {
   const authorization = request.headers.get("authorization");
   const accessToken = extractBearerAccessToken(authorization);
   const env = getSupabaseEnv();
