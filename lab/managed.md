@@ -1,5 +1,7 @@
 # Comprobación del entorno gestionado
 
+En Vercel, configurar `HSL_ATTEMPT_DATABASE_CA` con el contenido PEM multilínea del certificado raíz verificado del proyecto. Solo se aplica a la conexión PostgreSQL del servidor de intentos. Si se omite, Node usa su almacén de confianza habitual. Conservar la verificación de nombre y cadena en ambos casos. Reservar `HSL_ATTEMPT_DATABASE_URL` al servidor, sin opciones SSL en la URI. Mantener las variables de Preview y producción separadas.
+
 Solo en High Score League QA, proyecto independiente en eu-central-1. Este esquema tiene su propia cronología de migraciones. Se inicializó en vacío agrupando 0001 a 0035 y a continuación las tres migraciones de intentos en orden. No repetir el arranque en una base existente ni sincronizar este historial agrupado con otra base. No conectar aquí el perfil de juego local.
 
 1. Descargar el certificado raíz público desde [Supabase](https://supabase.com/docs/guides/platform/ssl-enforcement) y verificar su procedencia. En el ensayo del 28 de diciembre de 2026 la huella SHA-256 del archivo PEM fue `700723581420dd1ac98fd7e9ac529f0ef210eadcaf87fc868a3ad7d114c2f3b7`. Revisar si rota. Iniciar Node con `NODE_EXTRA_CA_CERTS` apuntando a la ruta del certificado en el servidor. No instalarlo en el sistema, desactivar TLS ni confiar en un certificado obtenido del propio socket.

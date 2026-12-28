@@ -40,7 +40,10 @@ async function transaction<T>(work: (c: PoolClient) => Promise<T>) {
   if (!pool) {
     pool = new Pool({
       connectionString: dsn,
-      ssl: url.hostname === '127.0.0.1' ? false : { rejectUnauthorized: true },
+      ssl: url.hostname === '127.0.0.1' ? false : {
+        rejectUnauthorized: true,
+        ca: process.env.HSL_ATTEMPT_DATABASE_CA?.trim() || undefined,
+      },
       max: 4,
       connectionTimeoutMillis: 4000,
       idleTimeoutMillis: 15000,
