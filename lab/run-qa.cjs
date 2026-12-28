@@ -3,7 +3,7 @@ const { spawn, spawnSync } = require('node:child_process');
 const { once } = require('node:events');
 const { createServer } = require('node:net');
 const { setTimeout: wait } = require('node:timers/promises');
-const { platform } = require('./platform.cjs');
+const { platform, playerEmail, playerPassword } = require('./platform.cjs');
 const { connect } = require('./postgres.cjs');
 const host = '127.0.0.1';
 async function free(port) {
@@ -40,6 +40,16 @@ async function ready(url) {
 }
 async function run() {
   process.chdir(__dirname);
+  if (process.argv[2] === '--clave') {
+    console.log('Solo para http://localhost:36643/login. No uses aquí tu cuenta real.');
+    console.log(playerEmail);
+    console.log(playerPassword());
+    return;
+  }
+  console.log('High Score League · QA LOCAL. Las puntuaciones solo se guardan en este equipo.');
+  console.log('Web de prueba http://localhost:36643/login · ' + playerEmail);
+  console.log('Para ver la clave ficticia, abre otra terminal y ejecuta node "' + __filename + '" --clave');
+  console.log('Cierra el launcher para detener la web.');
   for (const port of [56643, 56644, 56645, 56646, 36643]) await free(port);
   db('start');
   try {
@@ -55,8 +65,9 @@ async function run() {
         'http://localhost:36643/',
       ].map(ready),
     );
-    const check = process.argv[2] === '--check';
-    const desktop = start('ordinary.cjs', 'qa3', 'Space Invaders', check ? 'inspect' : 'manual', 'ordinary');
+    const check = process.argv.includes('--check');
+    const game = process.argv.includes('--pacman') ? 'Pac Man' : 'Space Invaders';
+    const desktop = start('ordinary.cjs', 'qa3', game, check ? 'inspect' : 'manual', 'ordinary');
     const [code] = await once(desktop, 'exit');
     if (code !== 0) throw Error('Candidato QA');
   } finally {

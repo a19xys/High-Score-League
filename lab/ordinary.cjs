@@ -2,7 +2,7 @@
 const { _electron } = require('../../tools/node_modules/playwright-core');
 const path = require('node:path'),
   fs = require('node:fs'),
-  crypto = require('node:crypto');
+  { playerEmail, playerPassword } = require('./platform.cjs');
 const app = path.resolve(__dirname, '../local/hsl-local-app');
 const [edition = 'qa3', game = 'Space Invaders', action = 'inspect', profileName = 'ordinary'] =
   process.argv.slice(2);
@@ -55,19 +55,17 @@ async function run() {
       if (await button('show-login').isVisible()) await button('show-login').click();
       if (!(await page.locator('#hsl-login-email').isVisible()) && (await button('add-account').isVisible()))
         await button('add-account').click();
-      await page.locator('#hsl-login-email').fill('player@example.invalid');
-      await page
-        .locator('#hsl-login-password')
-        .fill(crypto.createHmac('sha256', require('./db-private.json').owner).update('player').digest('hex'));
+      await page.locator('#hsl-login-email').fill(playerEmail);
+      await page.locator('#hsl-login-password').fill(playerPassword());
       await page.locator('#hsl-login-password').press('Enter');
       await delay(3800);
     }
+    const pack = page.locator('[data-action="use-library-pack"]:visible').filter({ hasText: game }).first();
+    if (await pack.isVisible()) await pack.click();
     if (action === 'manual') {
       await page.waitForEvent('close', { timeout: 0 });
       return;
     }
-    const pack = page.locator('[data-action="use-library-pack"]:visible').filter({ hasText: game }).first();
-    if (await pack.isVisible()) await pack.click();
     await delay(3500);
     await text();
     console.log(

@@ -21,6 +21,8 @@ function jwt(role) {
     });
   return body + '.' + crypto.createHmac('sha256', secret).update(body).digest('base64url');
 }
+const playerEmail = 'player@example.invalid';
+const playerPassword = () => crypto.createHmac('sha256', q.owner).update('player').digest('hex');
 const url = (name, password) => 'postgres://' + name + ':' + password + '@127.0.0.1:56643/hsl_f3';
 const env = {
   NEXT_PUBLIC_SUPABASE_URL: base,
@@ -28,7 +30,7 @@ const env = {
   SUPABASE_SERVICE_ROLE_KEY: jwt('service_role'),
   HSL_ATTEMPT_DATABASE_URL: url('f3_web', q.api),
 };
-module.exports = { env, platform };
+module.exports = { env, platform, playerEmail, playerPassword };
 if (require.main === module) platform(process.argv[2]);
 function platform(mode) {
   const run = (file, cwd, opts, args = []) => {
@@ -90,6 +92,24 @@ function platform(mode) {
           res.end();
           return;
         }
+        // A browser must pass preflight before sending credentials. Keep this gateway local.
+        const origin = req.headers.origin;
+        if (origin && !['http://localhost:36643', 'http://127.0.0.1:36643'].includes(origin)) {
+          res.writeHead(403);
+          res.end();
+          return;
+        }
+        const cors = origin ? { 'access-control-allow-origin': origin, vary: 'Origin' } : {};
+        if (req.method === 'OPTIONS' && origin) {
+          res.writeHead(204, {
+            ...cors,
+            'access-control-allow-methods': 'GET, POST, PATCH, PUT, DELETE, HEAD, OPTIONS',
+            'access-control-allow-headers':
+              'apikey, authorization, content-type, x-client-info, x-supabase-api-version, accept-profile, content-profile, prefer, range',
+          });
+          res.end();
+          return;
+        }
         const upstream = http.request(
           {
             hostname: host,
@@ -99,7 +119,8 @@ function platform(mode) {
             headers: req.headers,
           },
           (r) => {
-            res.writeHead(r.statusCode, r.headers);
+            delete r.headers['access-control-allow-origin'];
+            res.writeHead(r.statusCode, { ...r.headers, ...cors });
             r.pipe(res);
           },
         );

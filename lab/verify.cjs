@@ -66,10 +66,6 @@ async function main() {
             },
             'a0000000-0000-4000-8000-000000000001',
           );
-      const isPac = name.startsWith('runs/pac-');
-      const target = isPac ? pacTarget : base,
-        table = isPac ? pacVisible : visible;
-      const policy = isPac ? pacPolicy : db;
       const local = new DatabaseSync(path.join(dir, 'attempts.sqlite'), { readOnly: true });
       const logs = fs
         .readdirSync(dir)
@@ -81,12 +77,16 @@ async function main() {
         const count = local.prepare('select count(*) n from session').get().n;
         const attempts = local
           .prepare(
-            `select a.*,d.state delivery,d.receipt,s.pub,s.owner from attempt a
+            `select a.*,d.state delivery,d.receipt,s.pub,s.owner,json_extract(s.context,'$.pack') pack from attempt a
       join session s using(run) left join delivery d using(run,n) order by a.rowid`,
           )
           .all();
         const item = { profile: name, sessions: count, activity: [] };
         for (const a of attempts) {
+          const isPac = a.pack === pacTarget.pack;
+          const target = isPac ? pacTarget : base, table = isPac ? pacVisible : visible;
+          const policy = isPac ? pacPolicy : db;
+          assert.equal(a.pack, target.pack);
           const { rows } = await c.query(
             `select s.id,s.rom_name,s.player_id,s.score::int,s.is_valid,s.is_hidden,s.submitted_at,s.detected_at,g.public_key,
        g.week_id,g.issued,g.until_at,g.deliver_by,g.policy,g.manifest,g.pack_id,r.body,r.signature,r.digest
@@ -95,6 +95,7 @@ async function main() {
             [a.run, a.n],
           );
           const itemRow = {
+            game: a.pack,
             run: a.run,
             n: a.n,
             state: a.state,
