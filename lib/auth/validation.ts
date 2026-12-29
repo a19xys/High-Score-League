@@ -52,7 +52,7 @@ export function validateNewPassword(value: string) {
   return null;
 }
 
-export function humanizeSupabaseError(message: string) {
+export function humanizeSupabaseError(message: string, fallback = "No se pudo completar la operación. Inténtalo de nuevo.") {
   const lower = message.toLowerCase();
 
   if (lower.includes("invalid login credentials")) {
@@ -64,7 +64,7 @@ export function humanizeSupabaseError(message: string) {
   }
 
   if (lower.includes("password")) {
-    return "La contraseña no cumple los requisitos de Supabase.";
+    return "La contraseña no cumple los requisitos indicados.";
   }
 
   if (lower.includes("profiles_username_lower_unique_idx")) {
@@ -87,5 +87,5 @@ export function humanizeSupabaseError(message: string) {
     return "El email está pendiente de confirmación.";
   }
 
-  return message;
+  return fallback;
 }

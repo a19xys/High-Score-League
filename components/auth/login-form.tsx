@@ -53,7 +53,7 @@ export function LoginForm({
 
     if (signInError) {
       setIsSubmitting(false);
-      setError(humanizeSupabaseError(signInError.message));
+      setError(humanizeSupabaseError(signInError.message, "No se pudo iniciar sesión. Inténtalo de nuevo."));
       return;
     }
 

@@ -72,7 +72,7 @@ export function RegisterForm() {
 
     if (signUpError) {
       setIsSubmitting(false);
-      setError(humanizeSupabaseError(signUpError.message));
+      setError(humanizeSupabaseError(signUpError.message, "No se pudo crear la cuenta. Inténtalo de nuevo."));
       return;
     }
 
