@@ -119,9 +119,15 @@ test("available is public and sanitized; decline is process-only and never downl
   assert.doesNotMatch(JSON.stringify(available), /secret|installer|token|https/i);
   service.decline();
   assert.equal(service.getState().declinedThisRun, true);
-  assert.equal(service.getState().state, "idle");
+  assert.equal(service.getState().state, "available");
   assert.equal(updater.downloadCalls, 0);
-  assert.equal((await service.accept()).ok, false);
+  updater.downloadImpl = () => new Promise(() => {});
+  const download = service.accept();
+  await Promise.resolve();
+  assert.equal(updater.downloadCalls, 1);
+  updater.emit("update-downloaded", { ...offer(), downloadedFile: offer().files[0].url });
+  assert.equal((await download).status, "installing");
+  assert.equal(updater.installCalls.length, 1);
 });
 
 test("check error is silent public state with a sanitized code", async () => {
@@ -242,4 +248,22 @@ test("reject stale versions, ambiguous offers, and different installer identitie
     assert.equal((await result).errorCode,"UPDATE_IDENTITY_MISMATCH");
     assert.equal(updater.installCalls.length,0);
   }
+});
+
+test("retry recovers download and installation failures without installing twice", async () => {
+  const { service, updater } = enabledService();
+  await makeAvailable(service, updater);
+  updater.downloadImpl = async () => { throw Error("offline"); };
+  assert.equal((await service.accept()).ok, false);
+  updater.downloadImpl = async () => updater.emit("update-downloaded", { ...offer(), downloadedFile: offer().files[0].url });
+  const install = updater.quitAndInstall;
+  updater.quitAndInstall = () => { throw Error("locked"); };
+  assert.equal((await service.accept()).ok, false);
+  updater.quitAndInstall = install;
+  const retry = service.accept();
+  assert.equal(service.accept(), retry);
+  assert.equal((await retry).status, "installing");
+  assert.equal(updater.downloadCalls, 3);
+  assert.equal(updater.installCalls.length, 1);
+  assert.equal((await service.accept()).ok, false);
 });

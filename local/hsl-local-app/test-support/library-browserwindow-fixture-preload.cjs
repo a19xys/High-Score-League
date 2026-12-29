@@ -1,5 +1,12 @@
 const { contextBridge } = require("electron");
 
+const playerDemo = process.env.HSL_LIBRARY_CHECK_ONLY === "player-scores";
+const demoArt = playerDemo && JSON.parse(process.env.HSL_PLAYER_FIXTURE_ART || "null");
+let scoreMode = "ready";
+let updateListener;
+let updateAttempts = 0;
+let finishDownload;
+const offer = { enabled: true, currentVersion: "0.3.2", updateVersion: "0.3.3", state: "available" };
 let activeIndex = 0;
 let activeUserId = "fixture";
 let connectivityStatus = "connected";
@@ -115,6 +122,14 @@ const packs = Array.from({ length: fixturePackCount }, (_, index) => ({
   weekNumber: index + 1,
   year: String(1980 + index),
 }));
+if (playerDemo) {
+  Object.assign(packs[0], { title: "Space Invaders", year: "1978", packId: "pack-0" });
+  Object.assign(packs[1], { title: "Pac-Man", year: "1980", packId: "pack-1", subtitle: "Semana 2" });
+  if (demoArt) {
+    packs[0].cover = packs[0].icon = demoArt.cover;
+    packs[1].cover = packs[1].icon = demoArt.pacman;
+  }
+}
 let lastPublishedLibraryPacks = productionAuthorityStates[0]?.library?.packs || packs;
 let lastPublishedSnapshot = null;
 
@@ -300,12 +315,13 @@ function snapshot({ libraryVariant = activeLibraryVariant, playTime = "12,6 h", 
       assets: { logo: { url: "./assets/brand/logo-horizontal.png" } },
       developer: "HSL Fixture Studio",
       displayName: `${pack.title}${samePack ? " SAME" : ""}`,
+      errorCode: playerDemo && heroError ? "unsupported_pack_version" : null,
       errors: heroError ? ["Error sintáctico de fixture"] : [],
       favorite: true,
       genre: ["Arcade", "Shooter"],
       id: pack.id,
       instanceKey: pack.instanceKey,
-      manual: { available: true },
+      manual: { available: !heroError },
       packId: pack.id,
       playTime,
       shortDescription: "Fixture representativa con metadatos, acciones y actividad para verificar el final real del scroll.",
@@ -313,6 +329,10 @@ function snapshot({ libraryVariant = activeLibraryVariant, playTime = "12,6 h", 
       weekNumber: pack.weekNumber,
       year: pack.year,
       weekCapability: currentWeekCapability,
+      ...(playerDemo ? {
+        assets: demoArt || {}, developer: "Taito", genre: ["Disparos", "Acción"], seasonName: "Temporada 1",
+        shortDescription: "Defiende la Tierra de las oleadas de invasores y consigue la mejor puntuación.",
+      } : {}),
     },
     library: productionAuthority ? {
       ...productionAuthority.library,
@@ -350,7 +370,13 @@ function snapshot({ libraryVariant = activeLibraryVariant, playTime = "12,6 h", 
         mode: "manual",
       },
     },
-    queue: { totals: { failed: 0, pending: 0, sent: 0 } },
+    queue: playerDemo && hasSession && scoreMode !== "empty" ? {
+      pending: { items: [{ box: "pending", game: "pack-0", weekId: "week-0", score: 15700, detectedAt: "2026-12-29T00:02Z", ok: true }] },
+      sent: { items: [{ box: "sent", game: "pack-0", weekId: "week-0", score: 9420, receipt: "received-2" }] },
+      failed: { items: [] },
+      otherWeeks: [{ box: "failed", game: "pack-1", weekId: "week-1", score: 8190, detectedAt: "2026-12-28T15:02Z", failure: { friendlyReason: "Partida interrumpida" } }],
+      totals: { pending: 1, failed: 0, sent: 1 },
+    } : { totals: { failed: 0, pending: 0, sent: 0 } },
     readiness: {
       canPlayCompetition,
       canPractice,
@@ -412,6 +438,27 @@ async function performManualMembershipCheck({ publishFinal = false } = {}) {
 }
 
 contextBridge.exposeInMainWorld("hslLauncher", {
+  productVersion: "0.3.2",
+  getArchivedScores: async () => ({ owner: activeUserId, archives: [] }),
+  getPlayerScores: async () => ({
+    owner: activeUserId, status: scoreMode === "unavailable" ? scoreMode : "ready",
+    rows: scoreMode === "empty" ? [] : [
+      { id: "received-1", weekId: "week-0", score: 12480, date: "2026-12-26T14:15Z", valid: true },
+      { id: "received-2", weekId: "week-0", score: 9420, date: "2026-12-28T13:41Z", valid: true },
+      { id: "received-3", weekId: "week-1", score: 25110, date: "2026-12-28T14:51Z", valid: true },
+      { id: "received-4", weekId: "week-0", score: 10630, date: "2026-12-25T18:21Z", valid: true },
+      { id: "received-5", weekId: "week-0", score: 8950, date: "2026-12-23T12:53Z", valid: true },
+    ],
+  }),
+  onWindowsUpdateState: subscription(callback => { updateListener = callback; }),
+  declineWindowsUpdate: async () => ({ ...offer, declinedThisRun: true }),
+  acceptWindowsUpdate: async () => {
+    updateAttempts++;
+    updateListener?.({ ...offer, state: "downloading", progress: { percent: 45 } });
+    if (updateAttempts === 1) await new Promise(resolve => { finishDownload = resolve; });
+    if (updateAttempts === 1) return { ok: false, state: { ...offer, state: "error" } };
+    return { ok: true, status: "installing", state: { ...offer, state: "installing" } };
+  },
   choosePackDirectory: async () => {
     libraryLocationCalls += 1;
     const response = libraryLocationResponses.shift() || "cancel";
@@ -646,6 +693,13 @@ contextBridge.exposeInMainWorld("hslLauncher", {
 });
 
 contextBridge.exposeInMainWorld("hslFixture", {
+  offerUpdate() { updateListener?.(offer); },
+  failDownload() { finishDownload(); },
+  setScoreMode(mode) {
+    scoreMode = mode;
+    launcherStateRevision++;
+    launcherStateListener?.({ state: snapshot() });
+  },
   getCurrentPublicationTrace() {
     return JSON.parse(JSON.stringify(currentPublicationTrace));
   },

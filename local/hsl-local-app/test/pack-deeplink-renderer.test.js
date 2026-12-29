@@ -84,7 +84,7 @@ test("diálogos deep-link son modales accesibles y tienen acciones de producto",
   assert.match(update, /Hay una nueva versión de Space Invaders/);
   assert.match(update, /Actualizar/);
   for (const [status, message] of [
-    ["unsupported-pack-version", /Formato de pack incompatible/],
+    ["unsupported-pack-version", /Actualiza este juego/],
     ["clean-install-required", /biblioteca nueva o vacía/],
     ["revision-unknown", /Revisión sin confirmar/],
   ]) {

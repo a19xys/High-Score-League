@@ -172,7 +172,7 @@ function renderAccountMenu(state) {
   const data = state.data;
   const disabled = state.busy ? "disabled" : "";
   const accounts = data?.accounts?.knownAccounts || [];
-  if (accounts.length === 0) {
+  if (accounts.length === 0 && !data?.session?.hasSession) {
     return `
       <div class="account-menu account-menu--empty" data-account-menu>
         ${renderAuthForm(state, { mode: "empty" })}
@@ -202,6 +202,10 @@ function renderAccountMenu(state) {
         ${!switchAction.available && switchAction.reason ? `<p class="sr-only" id="${switchAction.reasonId}">${escapeHtml(switchAction.reason)}</p>` : ""}
       </div>
       <div class="account-menu__actions">
+        ${data?.session?.hasSession ? `
+          <button class="tool-button" type="button" data-action="show-all-scores" ${disabled}>Mis puntuaciones</button>
+          <button class="tool-button" type="button" data-action="logout" ${disabled}>Cerrar sesión</button>
+        ` : ""}
         <button class="tool-button account-primary icon-slot-button" type="button" data-action="add-account" ${disabled}>
           ${renderIcon("add", { className: "button-icon icon-slot icon-slot--add", size: "sm" })}
           <span>Añadir cuenta</span>
@@ -287,9 +291,6 @@ export function renderHeader(state) {
       <div class="header-actions">
         <span class="render-region-contents" data-render-region="header-connection">${renderConnectionControl(state)}</span>
         <span class="render-region-contents" data-render-region="header-theme">${renderThemeControl(state)}</span>
-        <button class="theme-button theme-button--icon" type="button" data-action="show-settings" title="Configuración" aria-label="Configuración">
-          ${renderIcon("settings", { className: "button-icon settings-icon", size: "sm" })}
-        </button>
         <div class="account-menu-shell" data-render-region="header-account">${renderAccountControl(state)}</div>
       </div>
     </header>

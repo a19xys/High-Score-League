@@ -274,7 +274,7 @@ test("controles neutros usan solo borde y contenido azules sin alterar fondos ni
 
   assert.notEqual(markerIndex, -1);
   assert.match(header, /class="theme-button theme-button--icon"[^>]*data-action="toggle-theme"[\s\S]*className: "button-icon theme-icon"/);
-  assert.match(header, /class="theme-button theme-button--icon"[^>]*data-action="show-settings"/);
+  assert.doesNotMatch(header, /data-action="show-settings"/);
   assert.match(styles, /\.theme-icon\.ui-icon\s*\{[\s\S]*?color: currentColor/);
   assert.match(styles, /\.theme-icon\.ui-icon--moon\s*\{[\s\S]*?color: currentColor/);
   assert.match(styles, /\.theme-icon\.ui-icon--sun\s*\{[\s\S]*?color: currentColor/);

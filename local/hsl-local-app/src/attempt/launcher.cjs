@@ -55,7 +55,7 @@ function createAttemptService() {
     state.engine = engine;
     clients.set(home, state);
     state.ready = engine.init().catch((error) => {
-      state.unavailable = 'No se pudo abrir Actividad. Se ha conservado la base local. ' + error.message;
+      state.unavailable = 'No se pudo abrir el historial local. Se ha conservado la base local. ' + error.message;
       changed(owner);
     });
     return state;
@@ -126,12 +126,16 @@ function createAttemptService() {
 
 function projectAttempts(config, queue, rows) {
   queue.unscored = [];
+  // Keep the existing counters and readiness checks scoped to the active week.
+  queue.otherWeeks = [];
   const boxes = { pending: [], failed: [], sent: [] };
   for (const row of rows) {
-    if (config.pack?.weekId && row.week !== config.pack.weekId) continue;
     if (row.state === 'active') continue;
+    const other = config.pack?.weekId && row.week !== config.pack.weekId;
     if (!row.result && row.observed == null && !row.delivery) {
-      queue.unscored.push({
+      (other ? queue.otherWeeks : queue.unscored).push({
+        weekId: row.week,
+        box: 'unscored',
         game: row.pack,
         session: row.issued,
         reason: row.reason || row.held,
@@ -145,9 +149,10 @@ function projectAttempts(config, queue, rows) {
     const failed = !confirmed && (row.state !== 'published' || row.held || row.delivery === 'denied');
     const box = confirmed ? 'sent' : failed ? 'failed' : 'pending';
     const reason = row.held || row.reason || row.receipt;
-    queue[box].exists = true;
-    boxes[box].push({
+    (other ? queue.otherWeeks : boxes[box]).push({
       box,
+      weekId: row.week,
+      duplicateKey: 'hsl:attempt:' + digest(Buffer.from(row.run + '/' + row.n)),
       filename: row.run + '/' + row.n,
       game: row.pack,
       score: row.result?.score ?? row.observed,
@@ -170,6 +175,8 @@ function projectAttempts(config, queue, rows) {
           }
         : null,
     });
+    if (other) continue;
+    queue[box].exists = true;
     queue.totals[box] = ++queue[box].count;
     if (!failed) queue[box].validCount++;
   }

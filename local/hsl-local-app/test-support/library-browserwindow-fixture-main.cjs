@@ -2132,7 +2132,7 @@ async function heroAndDrawerSmoke(window) {
       };
     };
     return {
-      settings: measure('[data-action="show-settings"]'),
+      settings: Boolean(document.querySelector('[data-action="show-settings"]')),
       theme: measure('[data-action="toggle-theme"]'),
     };
   })()`);
@@ -2155,7 +2155,7 @@ async function heroAndDrawerSmoke(window) {
   await window.webContents.executeJavaScript("window.hslFixture.emitHeroStatus('ready')");
   await waitForFrames(window, 2);
   const titlebarBefore = await titlebarStrip();
-  await window.webContents.executeJavaScript("document.querySelector('[data-action=\"show-settings\"]')?.click()");
+  await window.webContents.executeJavaScript("window.dispatchEvent(new KeyboardEvent('keydown', { key: 'D', ctrlKey: true, shiftKey: true }))");
   await waitFor(window, "document.querySelector('[data-drawer]')");
   await waitFor(window, "document.querySelector('[data-action=\"close-overlay\"] .ui-icon--loaded')");
   await captureNativeWindow(window, "drawer-settings-close.png");
@@ -2941,6 +2941,89 @@ async function playTimeVisibleConvergenceDiagnostic(window) {
   })()`, true);
 }
 
+async function playerScoresSmoke(window) {
+  const run = script => window.webContents.executeJavaScript(script);
+  const click = async action => {
+    const selector = `document.querySelector('[data-action="${action}"]')`;
+    await waitFor(window, selector + " && !" + selector + ".disabled");
+    await run(selector + ".click()");
+    await waitForFrames(window, 2);
+  };
+  const views = [];
+  async function check(name, condition) {
+    await waitFor(window, condition);
+    await waitForFrames(window, 3);
+    const metrics = await run(`(() => ({
+      width: innerWidth, height: innerHeight, theme: document.documentElement.dataset.theme,
+      overflow: [...document.querySelectorAll('.score-card, .drawer-body, .score-row, .launcher-footer, .app-dialog, .library-title-row')]
+        .filter(node => node.scrollWidth > node.clientWidth + 1).map(node => node.className),
+    }))()`);
+    if (metrics.overflow.length) throw Error(name + ": " + metrics.overflow.join(", "));
+    views.push({ name, ...metrics });
+    await capture(window, name + ".png");
+  }
+  window.setSize(1440, 1040);
+  await run("document.querySelector('.app-main').style.setProperty('--library-sidebar-width','390px')");
+  await check("01-ficha", `document.querySelector('.score-metrics') && !document.querySelector('.action-block-reasons, [data-action="show-settings"]')`);
+  await click("show-activity-details");
+  await check("02-historial", "document.querySelectorAll('.score-row').length === 5 && document.querySelectorAll('.score-top li').length === 3");
+  const focusStayedInside = await run(`(() => {
+    const drawer = document.querySelector("[data-drawer]");
+    drawer.querySelector("[data-overlay-initial-focus]").focus();
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "Tab", shiftKey: true }));
+    return drawer.contains(document.activeElement) && document.activeElement.matches("summary");
+  })()`);
+  if (!focusStayedInside) throw Error("El foco salió del historial");
+  await click("score-all");
+  await check("03-todos", "document.querySelectorAll('.score-row').length === 7 && document.querySelector('.score-status--attention') && document.querySelector('.score-activity') && !document.querySelector('.score-top')");
+  await click("close-overlay");
+  await click("toggle-theme");
+  await waitFor(window, "document.documentElement.dataset.theme === 'light'");
+  window.setSize(1200, 620);
+  await run("window.hslFixture.emitConnectivityStatus('disconnected')");
+  await run("document.querySelector('.game-scroll').scrollTop = 5000");
+  await check("04-sin-conexion", "document.querySelector('.score-card').innerText.includes('Sin conexión')");
+  await click("show-activity-details");
+  await check("05-pendientes", "document.querySelector('.score-status--pending') && !document.querySelector('.score-status--official')");
+  await click("close-overlay");
+  await run("window.hslFixture.setScoreMode('unavailable'); window.hslFixture.emitConnectivityStatus('connected')");
+  await click("show-activity-details");
+  await check("06-no-disponible", "document.querySelector('.activity-drawer').innerText.includes('Reintentar')");
+  await run("window.hslFixture.setScoreMode('empty')");
+  await click("refresh-scores");
+  await check("07-sin-marcas", "document.querySelector('.activity-drawer').innerText.includes('Aún no tienes')");
+  await click("close-overlay");
+  await run("window.hslFixture.emitHeroStatus('error')");
+  await run("document.querySelector('.game-scroll').scrollTop = 5000");
+  await check("08-aviso", "document.querySelectorAll('.state-notice').length === 1");
+  await run("window.hslFixture.emitHeroStatus('ready'); window.hslFixture.emitSessionStatus('revoked')");
+  await check("09-sin-sesion", "document.querySelector('.score-card').innerText.includes('Inicia sesión')");
+  await run("window.hslFixture.setScoreMode('ready'); window.hslFixture.emitSessionStatus('valid')");
+  await waitFor(window, "document.querySelector('.score-metrics')");
+  await click("toggle-theme");
+  await waitFor(window, "document.documentElement.dataset.theme === 'light'");
+  window.setSize(1320, 920);
+  await run("document.querySelector('.game-scroll').scrollTop = 5000");
+  await run("window.dispatchEvent(new KeyboardEvent('keydown', { key: 'D', ctrlKey: true, shiftKey: true }))");
+  await check("10-diagnostico", "document.querySelector('.drawer-header').innerText.includes('Herramientas de diagnóstico')");
+  await click("close-overlay");
+  await click("import-pack");
+  await check("11-importar", `document.querySelector('[data-action="import-pack-zip"]')`);
+  await click("close-dialog");
+  await run("window.hslFixture.offerUpdate()");
+  await check("12-actualizacion", "document.querySelector('.app-dialog').innerText.includes('v0.3.2')");
+  await click("decline-windows-update");
+  await check("13-pospuesta", "document.querySelector('.footer-update').innerText.includes('v0.3.3')");
+  await click("resume-windows-update");
+  await click("accept-windows-update");
+  await check("14-descarga", "document.querySelector('.busy-overlay').innerText.includes('45 %')");
+  await run("window.hslFixture.failDownload()");
+  await check("15-error", "document.querySelector('.app-dialog')?.innerText.includes('Reintentar')");
+  await click("accept-windows-update");
+  await check("16-instalacion", "document.querySelector('.busy-overlay')?.innerText.includes('Instalando')");
+  return views;
+}
+
 app.whenReady().then(async () => {
   Menu.setApplicationMenu(null);
   prepareAccountFixtureAvatar();
@@ -2972,6 +3055,7 @@ app.whenReady().then(async () => {
     await window.webContents.executeJavaScript("document.querySelector('[data-render-region=\"library-packs\"]').dataset.fixtureIdentity = 'library-packs-node'");
     if (checkOnly) {
       const checks = {
+        "player-scores": () => playerScoresSmoke(window),
         accounts: () => accountMetrics(window),
         alpha: () => alphaAwareLibrarySmoke(window),
         authority: () => competitionAuthoritySmoke(window),

@@ -28,6 +28,8 @@ import {
   renderLibraryPanel,
 } from "./components/library-panel.js";
 import { renderLogPanel } from "./components/log-panel.js";
+import { escapeHtml } from "./components/html.js";
+import { createScoreReader } from "./player-scores.js";
 import { renderActivityDrawer } from "./components/queue-panel.js";
 import { getLibraryCapabilities } from "./library-capabilities.js";
 import { deriveRemoteAvailability } from "./remote-availability.js";
@@ -111,6 +113,20 @@ const store = createStore({
   theme: savedTheme,
   windowsUpdate: { declinedThisRun: false, enabled: false, state: "disabled" },
 });
+
+const refreshScores = createScoreReader(store, () => window.hslLauncher.getPlayerScores());
+
+async function loadArchivedScores() {
+  const { data, archivedScores } = store.getState();
+  const owner = data?.session?.userId;
+  if (!owner || archivedScores?.owner === owner && archivedScores.status !== "error") return;
+  const loading = { owner, status: "loading" };
+  store.setState({ archivedScores: loading });
+  const result = await window.hslLauncher.getArchivedScores?.().catch(() => null);
+  if (store.getState().archivedScores !== loading) return;
+  store.setState({ archivedScores: result?.owner === owner
+    ? { ...result, status: "ready" } : { owner, status: "error" } });
+}
 
 let accountMenuPointerStartedInside = false;
 let libraryPreferencesPersistTimer = null;
@@ -692,11 +708,11 @@ function renderOverlay(state) {
 
   return `
     <div class="modal-layer" data-overlay-backdrop>
-      <aside class="drawer-layer" role="dialog" aria-modal="true" aria-label="${isActivity ? "Actividad local" : "Configuración del launcher"}" data-drawer>
+      <aside class="drawer-layer" role="dialog" aria-modal="true" aria-label="${isActivity ? "Mis puntuaciones" : "Herramientas de diagnóstico"}" data-drawer>
         <div class="drawer-header">
           <div>
-            <p class="eyebrow">${isActivity ? "Cola local" : "Launcher"}</p>
-            <h2>${isActivity ? "Actividad local" : "Configuración"}</h2>
+            <p class="eyebrow">${isActivity ? "Competición" : "Launcher"}</p>
+            <h2>${isActivity ? "Mis puntuaciones" : "Herramientas de diagnóstico"}</h2>
           </div>
           <button class="icon-button" type="button" data-action="close-overlay" data-overlay-initial-focus title="Cerrar" aria-label="Cerrar">
             ${renderIcon("close", { className: "button-icon drawer-close-icon", fallback: "", loading: "eager", size: "sm" })}
@@ -716,14 +732,21 @@ function renderOverlay(state) {
   `;
 }
 
-function renderStatusFooter() {
+function renderStatusFooter(state) {
+  const update = state.windowsUpdate;
+  const offered = update.enabled && update.updateVersion &&
+    ((update.state === "available" && update.declinedThisRun) || update.state === "error");
+  const label = update.state === "error" ? "Reintentar actualización" : "Actualizar a v" + update.updateVersion;
   return `
     <footer class="launcher-footer" aria-label="Estado del launcher">
       <span class="launcher-footer__status">
         ${renderIcon("check", { className: "footer-status-icon", size: "sm" })}
         <span>Launcher listo</span>
       </span>
-      <span class="launcher-footer__version">${LAUNCHER_VERSION}</span>
+      <span class="launcher-footer__version">
+        ${offered ? `<button type="button" class="footer-update" data-action="resume-windows-update" ${state.busy ? "disabled" : ""}>${escapeHtml(label)}</button>` : ""}
+        ${LAUNCHER_VERSION}
+      </span>
     </footer>
   `;
 }
@@ -870,7 +893,7 @@ function mountRenderer(state) {
         </div>
       </section>
     </main>
-    ${renderStatusFooter()}
+    <div class="render-region-contents" data-render-region="footer">${renderStatusFooter(state)}</div>
     <div id="hsl-live-status" class="sr-only" role="status" aria-live="polite" aria-atomic="true"></div>
     <div class="render-region-contents" data-render-region="overlay">${renderOverlay(state)}</div>
     <div class="render-region-contents" data-render-region="dialog">${renderAppDialog(state)}</div>
@@ -878,6 +901,7 @@ function mountRenderer(state) {
   `;
   regionRenderer.clear();
   primeRegions({
+    footer: renderStatusFooter(state),
     "busy-overlay": renderBusyOverlay(state),
     dialog: renderAppDialog(state),
     "game-panel": renderGamePanel(state),
@@ -994,6 +1018,7 @@ function render(nextState, changedKeys = []) {
   currentDetailScrollKey = nextDetailScrollKey;
 
   renderRegions({
+    footer: renderStatusFooter(state),
     "busy-overlay": renderBusyOverlay(state),
     dialog: renderAppDialog(state),
     overlay: renderOverlay(state),
@@ -1108,7 +1133,8 @@ function syncOverlayFocus(state) {
   if (overlayType === currentOverlayType) return;
 
   if (overlayType && !currentOverlayType) {
-    overlayReturnFocus = document.activeElement;
+    overlayReturnFocus = document.activeElement === document.body
+      ? root.querySelector('[data-action="toggle-account-menu"]') : document.activeElement;
   }
   const closing = !overlayType && currentOverlayType;
   currentOverlayType = overlayType;
@@ -1416,7 +1442,13 @@ function choosePackImportLibrary() {
 
 function applyWindowsUpdateState(value) {
   if (!value || typeof value !== "object") return;
-  store.setState({ windowsUpdate: normalizeWindowsUpdateState(value) });
+  const windowsUpdate = normalizeWindowsUpdateState(value);
+  const current = store.getState();
+  if (windowsUpdate.state === "error" && current.windowsUpdate.state === "installing") {
+    store.setState({ windowsUpdate, activeDialog: { type: "windows-update-error" }, busy: false, busyLabel: null });
+    return;
+  }
+  store.setState({ windowsUpdate });
 }
 
 function declineWindowsUpdate() {
@@ -1427,7 +1459,6 @@ function declineWindowsUpdate() {
     windowsUpdate: {
       ...current.windowsUpdate,
       declinedThisRun: true,
-      state: "idle",
     },
   });
   window.hslLauncher.declineWindowsUpdate?.().then(applyWindowsUpdateState).catch(() => {});
@@ -1435,16 +1466,19 @@ function declineWindowsUpdate() {
 
 async function acceptWindowsUpdate() {
   const current = store.getState();
-  if (current.busy || current.activeDialog?.type !== "windows-update") return;
+  if (current.busy || !["windows-update", "windows-update-error"].includes(current.activeDialog?.type)) return;
 
   try {
     const response = await prepareAndAcceptWindowsUpdate({
       accept: () => window.hslLauncher.acceptWindowsUpdate(),
-      beginBusy: () => store.setState({ activeDialog: null, busy: true, busyLabel: "Descargando actualización..." }),
+      beginBusy: () => store.setState({ activeDialog: null, busy: true, busyLabel: "Descargando actualización" }),
       flushLibraryPreferences: flushPendingLibraryPreferences,
       waitForTheme: () => themeToggleQueue,
     });
     if (response?.state) applyWindowsUpdateState(response.state);
+    if (response?.ok && response.status === "deferred") {
+      store.setState({ busy: false, busyLabel: null });
+    }
     if (!response?.ok) {
       const error = new Error("UPDATE_DOWNLOAD_FAILED");
       error.code = /^[A-Z0-9_]{3,80}$/.test(response?.errorCode || "")
@@ -1463,7 +1497,7 @@ async function acceptWindowsUpdate() {
       logs: appendLog(store.getState().logs, {
         details: [errorCode],
         ok: false,
-        summary: "No se pudo descargar la actualización. Puedes seguir usando High Score League.",
+        summary: "No se pudo completar la actualización. Puedes volver a intentarlo.",
         title: "Actualización",
       }),
     });
@@ -1808,9 +1842,9 @@ function resultToLog(title, response) {
       ? "Pack activado desde biblioteca."
       : "No se pudo activar el pack desde biblioteca."),
     "play-competition": ok
-      ? "Partida finalizada. Consulta Actividad."
+      ? "Partida finalizada. Consulta Mis puntuaciones."
       : response.mameSpawned === true
-        ? response.summary || "MAME terminó con aviso. Consulta Actividad."
+        ? response.summary || "MAME terminó con aviso. Consulta Mis puntuaciones."
         : response.summary || lines[0] || "No se pudo abrir la competición.",
     practice: ok
       ? "Práctica cerrada. No se activó el plugin de puntuación desde el launcher."
@@ -2292,21 +2326,36 @@ function bindActions() {
 
     if (!button) return;
 
-    if (action === "show-settings") {
-      store.setState({ ...closeAccountMenuState(), activeOverlay: "advanced" });
-    }
-
     if (action === "toggle-account-menu") {
       const accountState = store.getState();
       resetLoginDraft();
       store.setState(accountState.accountMenuOpen ? closeAccountMenuState() : openCleanAccountMenuState(accountState));
     }
 
-    if (action === "show-activity-details") {
+    if (action === "show-activity-details" || action === "show-all-scores") {
       if (!store.getState().data?.session?.hasSession) {
         return;
       }
-      store.setState({ ...closeAccountMenuState(), activeOverlay: "activity" });
+      store.setState({
+        ...closeAccountMenuState(), activeOverlay: "activity", allScores: action === "show-all-scores", scoreLimit: 30,
+      });
+      refreshScores("open");
+      if (action === "show-all-scores") loadArchivedScores();
+    }
+
+    if (action === "score-current" || action === "score-all") {
+      store.setState({ allScores: action === "score-all", scoreLimit: 30 });
+      root.querySelector(".drawer-body").scrollTop = 0;
+      if (action === "score-all") loadArchivedScores();
+    }
+
+    if (action === "more-scores") {
+      store.setState({ scoreLimit: (current.scoreLimit || 30) + 30 });
+    }
+
+    if (action === "refresh-scores" && !button.disabled) {
+      refreshScores("retry");
+      if (current.allScores) loadArchivedScores();
     }
 
     if (action === "toggle-library-sort-direction") {
@@ -2333,6 +2382,10 @@ function bindActions() {
 
     if (action === "decline-windows-update") {
       declineWindowsUpdate();
+    }
+
+    if (action === "resume-windows-update" && !current.busy && !current.activeDialog && !current.activeOverlay) {
+      store.setState({ ...closeAccountMenuState(), activeDialog: { type: "windows-update", version: current.windowsUpdate.updateVersion } });
     }
 
     if (action === "accept-windows-update") {
@@ -2577,6 +2630,7 @@ function bindActions() {
     }
 
     if (action === "logout") {
+      store.setState(closeAccountMenuState());
       runAction(action, "Cerrando sesión", COPY.actions.logout, async () => {
         await flushPendingLibraryPreferences();
         return window.hslLauncher.logout();
@@ -2587,6 +2641,9 @@ function bindActions() {
 
 store.subscribe((state, changedKeys) => {
   render(state, changedKeys);
+  if (changedKeys.includes("data") || changedKeys.includes("connectivity")) refreshScores();
+  if (state.archivedScores && (!state.allScores || state.activeOverlay !== "activity"
+      || state.archivedScores.owner !== state.data?.session?.userId)) store.setState({ archivedScores: null });
   queueWindowsUpdatePresentation();
   queuePackImportIntentPresentation();
 });
@@ -2595,12 +2652,27 @@ bindActions();
 startupReadiness.mark("shell", "ready");
 window.hslLauncher.reportStartupMilestone?.({ name: "shell-mounted", status: "ready" });
 window.addEventListener("keydown", (event) => {
-  if (event.key === "D" && event.ctrlKey && event.shiftKey) {
+  if (event.key.toLowerCase() === "d" && event.ctrlKey && event.shiftKey && !event.altKey && !event.metaKey) {
+    const current = store.getState();
+    if (current.busy || current.activeDialog || current.activeOverlay || event.repeat || current.startup.visible) return;
     event.preventDefault();
     store.setState({ ...closeAccountMenuState(), activeOverlay: "advanced" });
     return;
   }
 
+  if (event.key === "Tab") {
+    const modal = root.querySelector("[data-dialog]") || root.querySelector("[data-drawer]");
+    if (!modal) return;
+    const controls = [...modal.querySelectorAll("button:enabled, summary, input:enabled, select:enabled, a[href]")]
+      .filter(node => node.checkVisibility());
+    const first = controls[0];
+    const last = controls.at(-1);
+    if (!modal.contains(document.activeElement) || document.activeElement === (event.shiftKey ? first : last)) {
+      event.preventDefault();
+      (event.shiftKey ? last : first)?.focus();
+    }
+    return;
+  }
   if (event.key !== "Escape") return;
 
   const state = store.getState();

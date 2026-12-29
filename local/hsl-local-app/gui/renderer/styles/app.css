@@ -6931,3 +6931,152 @@ html :is(.play-button, .app-dialog__button--primary):hover:not(:disabled) {
 :is(.play-button, .app-dialog__button--primary):active:not(:disabled) {
   transform: translateY(1px);
 }
+
+/* Player scores */
+.score-card,
+.game-detail-card .score-card {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  min-width: 0;
+  padding: 14px 18px;
+  border: 1px solid color-mix(in srgb, var(--circuit) 22%, var(--border));
+  border-radius: 12px;
+  background: linear-gradient(110deg, color-mix(in srgb, var(--circuit-soft) 46%, var(--surface)), var(--surface) 80%);
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+
+.score-heading, .score-line, .score-card h3, .score-filters {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.score-heading { justify-content: space-between; }
+.score-card h3, .activity-drawer h3 {
+  margin: 0;
+  font: 600 16px/1.35 var(--font-title);
+  color: var(--text);
+  text-transform: none;
+}
+
+.score-card h3 .ui-icon { color: var(--circuit-strong); }
+.score-card p, .score-row p, .score-archive p {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--text-muted);
+}
+.score-card .score-counts, .game-detail-card .score-card .score-counts { color: var(--state-warning); font-weight: 700; }
+.score-metrics {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 185px), 1fr));
+  gap: 14px;
+}
+.score-metrics > div { display: grid; align-content: start; gap: 4px; }
+.score-metrics span, .score-row small, .score-metrics small, .score-top span, .score-top small {
+  color: var(--text-muted);
+  font-size: 13px;
+  font-weight: 600;
+}
+.score-metrics strong, .score-line strong, .score-top strong {
+  font: 700 23px/1.2 var(--font-title);
+  font-variant-numeric: tabular-nums;
+  color: var(--text);
+}
+.score-metrics > div:first-child strong, .score-top li:first-child strong { color: var(--circuit-strong); }
+.score-top, .score-activity {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(150px, 100%), 1fr));
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.score-top li { display: grid; align-content: start; gap: 4px; }
+.score-top li:first-child span { color: var(--circuit-strong); font-weight: 800; }
+.score-activity { grid-template-columns: 1.15fr .7fr 1.3fr; align-items: start; }
+.score-activity > div:last-child strong { font: 700 15px/1.8 var(--font-sans); }
+.score-list { display: grid; gap: 10px; list-style: none; padding: 0; margin: 0; }
+.score-row, .score-archive {
+  display: grid;
+  gap: 5px;
+  padding: 14px 18px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+.score-archive { display: block; }
+.score-archive p { margin-top: 8px; }
+.score-line { gap: 12px; }
+.score-line strong { font-size: 19px; }
+.score-status {
+  border-radius: 6px;
+  padding: 4px 9px;
+  font-size: 12px;
+  font-weight: 800;
+  color: var(--state-info);
+  background: var(--state-info-bg);
+}
+.score-status--official { color: var(--state-success); background: var(--state-success-bg); }
+.score-status--pending { color: var(--state-warning); background: var(--state-warning-bg); }
+.score-status--attention, .score-status--invalid { color: var(--state-error); background: var(--state-error-bg); }
+.score-row .technical-details { margin: 2px 0 0; }
+.activity-drawer summary { cursor: pointer; color: var(--text-muted); font-weight: 700; font-size: 13px; }
+.activity-drawer .technical-details dd { white-space: normal; overflow-wrap: anywhere; }
+.activity-drawer .technical-details div { grid-template-columns: minmax(90px, 28%) minmax(0, 1fr); }
+.activity-drawer { grid-template-columns: minmax(0, 1fr); }
+.drawer-layer:has(.activity-drawer) { width: min(620px, 92vw); }
+.score-filters { padding: 4px; gap: 3px; border-radius: 10px; background: var(--surface-muted); }
+.score-filters button, .footer-update, .notice-action {
+  min-height: 34px;
+  padding: 0 12px;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 800;
+  cursor: pointer;
+}
+.score-filters button[aria-pressed="true"], .footer-update, .notice-action {
+  background: var(--surface);
+  color: var(--circuit-strong);
+  border-color: var(--border);
+  box-shadow: var(--shadow-card);
+}
+.footer-update { min-height: 26px; font-size: 12px; box-shadow: none; margin-right: 8px; }
+.notice-action { margin: 8px 8px 0 0; }
+:is(.footer-update, .notice-action, .score-filters button, .activity-details-button):hover:not(:disabled) {
+  border-color: var(--circuit);
+  background: var(--circuit-soft);
+  color: var(--circuit-strong);
+}
+.state-notice--info {
+  border-color: color-mix(in srgb, var(--state-info) 34%, var(--border));
+  background: color-mix(in srgb, var(--state-info-bg) 52%, var(--surface));
+  color: var(--state-info);
+}
+.state-notice .state-notice__copy p { color: color-mix(in srgb, var(--text) 82%, var(--text-muted)); }
+.app-dialog--windows-update { width: min(480px, 92vw); }
+.app-dialog--windows-update strong { color: var(--text); }
+.account-menu__actions:has([data-action="logout"]) { grid-template-columns: 1fr 1fr; }
+.account-menu__actions .account-primary { grid-column: 1 / -1; }
+
+@container (min-width: 860px) {
+  .game-detail-card .action-grid { grid-template-columns: 1.15fr 1.15fr 1fr 1fr; }
+  .game-detail-card .action-grid .action-tile {
+    min-height: 72px;
+    grid-template-columns: 32px minmax(0, max-content);
+    gap: 9px;
+    padding: 10px 12px;
+  }
+  .game-detail-card .action-grid .action-icon.ui-icon { width: 32px; height: 32px; }
+  .game-detail-card .action-grid .action-button-label { font-size: 19px; }
+  .game-detail-card .score-card { gap: 7px; padding-block: 10px; }
+  .game-detail-body { gap: 12px; }
+}

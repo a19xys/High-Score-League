@@ -32,6 +32,8 @@ contextBridge.exposeInMainWorld("hslLauncher", {
   getAuthState: invoke("launcher:get-auth-state"),
   getConnectivityState: invoke("launcher:get-connectivity-state"),
   getRankingCapabilitiesState: invoke("launcher:get-ranking-capabilities-state"),
+  getArchivedScores: invoke("launcher:get-archived-scores"),
+  getPlayerScores: invoke("launcher:get-player-scores"),
   getState: invoke("launcher:get-state"),
   getInitialState: invoke("launcher:get-initial-state"),
   getPendingPackImportIntent: invoke("launcher:get-pending-pack-import-intent"),

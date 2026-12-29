@@ -105,7 +105,7 @@ export function renderDevTools(state) {
     <section class="panel dev-tools">
       <div class="panel-heading compact">
         <div>
-          <h2>Configuración y diagnóstico</h2>
+          <h2>Herramientas de diagnóstico</h2>
           <p>Opciones técnicas separadas del flujo normal de juego.</p>
         </div>
       </div>

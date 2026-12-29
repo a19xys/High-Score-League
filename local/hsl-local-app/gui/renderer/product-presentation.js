@@ -370,20 +370,20 @@ export function derivePackPresentation({ game = null, readiness = {}, bridge = {
   readiness = readiness || {};
   bridge = bridge || {};
   if (bridge.errorCode === "unsupported_pack_version" || game?.errorCode === "unsupported_pack_version") {
-    return presentation("pack", "invalid", "blocked", "Formato de pack incompatible",
-      "Instala un pack de formato 2. Tus archivos se conservan.");
+    return presentation("pack", "invalid", "blocked", "Actualiza este juego",
+      "Para poder jugar, descarga el pack más reciente desde la web de High Score League.");
   }
   if (!game) {
     return presentation("pack", "missing", "blocked", "Sin pack seleccionado", "Selecciona un pack de la biblioteca para continuar.");
   }
   if (game.duplicateGroup || game.duplicatePackId || bridge.duplicateGroup) {
-    return presentation("pack", "duplicate", "blocked", "Pack duplicado", "Hay varios packs con el mismo identificador. Revisa sus ubicaciones antes de jugar.");
+    return presentation("pack", "duplicate", "blocked", "Pack duplicado", "Hay dos o más copias del mismo pack. Deja una sola en la biblioteca y vuelve a escanearla.");
   }
   if (readiness.canPractice === false) {
     const missingMame = (readiness.checks || []).some((item) => item.level === "error" && item.id === "runtime-shared");
     return presentation("pack", missingMame ? "mame-unavailable" : "invalid", "blocked", missingMame ? "MAME no disponible" : "Pack no válido", missingMame
-      ? "Configura un runtime MAME válido para poder practicar y competir."
-      : "Corrige la configuración del pack antes de jugar.");
+      ? "No se pudo iniciar el emulador. Comprueba su ubicación o reinstala el launcher."
+      : "Faltan archivos o están dañados. Vuelve a importar el pack desde Biblioteca.");
   }
   if (game.requiresCleanInstall) {
     return presentation("pack", "practice-only", "warning", "Se necesita una instalación limpia",
@@ -461,9 +461,48 @@ function actionPresentation(action, label, icon, available, reason = null, extra
   };
 }
 
-function firstReadinessBlocker(readiness, fallback) {
-  const message = (readiness?.blockers || []).find((item) => typeof item === "string" && item.trim());
-  return message || fallback;
+export function deriveGameNotice(state) {
+  const { game, readiness, bridge, session, membership, competitionAccess } = state.data || {};
+  if (!game) return null;
+  const pack = derivePackPresentation({ game, readiness, bridge });
+  if (["duplicate", "invalid", "mame-unavailable"].includes(pack.status)) return pack;
+  if (game.requiresCleanInstall) return pack;
+  const access = competitionAccess || readiness?.competitionAccess;
+  if (access?.canPlayCompetition || (!access && readiness?.canPlayCompetition)) return null;
+  let reason = access?.reason || (membership?.status === "not_member" ? "not-member" : "membership-unknown");
+  // A signed-out account has no competitive scope, even on a healthy pack.
+  if (!session?.hasSession && (!access || reason === "local-integrity-unavailable")) reason = "no-account";
+  const notice = (severity, title, description) => presentation("game", reason, severity, title, description);
+  switch (reason) {
+    case "pack-update-required":
+      return notice("warning", "Actualiza el pack para competir", "Descarga la última versión desde la web de la liga. Mientras tanto puedes practicar.");
+    case "pack-provenance-unverified":
+    case "local-integrity-unavailable":
+    case "local-capture-unavailable":
+      return notice("warning", "Solo puedes practicar", "Para registrar puntuaciones, instala el pack oficial desde la web de la liga.");
+    case "requires-login":
+    case "no-account":
+      return notice("info", "Inicia sesión para competir", "Puedes practicar sin una cuenta.");
+    case "week-closed":
+      return notice("info", "La competición ha terminado", "Puedes seguir jugando en Práctica.");
+    case "week-inactive":
+      return notice("info", "La competición aún no ha empezado", "Puedes practicar mientras esperas.");
+    case "week-unlinked":
+      return notice("info", "Solo práctica", "Este juego no está vinculado a una competición.");
+    case "not-member":
+      return notice("warning", "Únete a la temporada", "Inscríbete en la web de la liga para poder competir.");
+    default:
+      if (state.connectivity?.reachability === "offline") {
+        return notice("warning", "Sin conexión para competir", "Comprueba tu conexión. La práctica sigue disponible.");
+      }
+      if (membership?.status === "checking") {
+        return notice("info", "Comprobando participación", "Puedes practicar mientras se comprueba tu acceso.");
+      }
+      if (state.connectivity?.reachability !== "connected") {
+        return notice("info", "Comprobando la competición", "Puedes practicar mientras se comprueba tu acceso.");
+      }
+      return notice("warning", "No se pudo comprobar tu acceso", "Comprueba la conexión y vuelve a intentarlo para competir.");
+  }
 }
 
 export function derivePrimaryActions(state = {}) {
@@ -482,30 +521,18 @@ export function derivePrimaryActions(state = {}) {
   else if (!game) competitionReason = "Selecciona un pack para competir.";
   else if (["duplicate", "invalid", "mame-unavailable"].includes(pack.status)) competitionReason = pack.description;
   else if (access?.canPlayCompetition === false) {
-    const reasons = {
-      "requires-login": "Vuelve a iniciar sesión con esta cuenta para competir.",
-      "no-account": "Inicia sesión para competir.",
-      "not-member": membership.description,
-      "membership-unknown": membership.status === "checking" ? membership.title : "Todavía no se ha confirmado la participación de esta cuenta.",
-      "week-inactive": "La semana todaví­a no está activa.",
-      "week-closed": "La semana está cerrada.",
-      "week-unlinked": "El pack no está vinculado a una semana competitiva.",
-      "week-unknown": "Todavía no se ha confirmado el estado de la semana.",
-      "local-pack-unavailable": firstReadinessBlocker(readiness, "Este pack no puede ejecutarse localmente."),
-      "local-capture-unavailable": firstReadinessBlocker(readiness, "La captura competitiva local no está preparada."),
-    };
-    competitionReason = reasons[access.reason] || "La competición no está disponible.";
+    competitionReason = deriveGameNotice(state)?.title || "La competición no está disponible.";
   }
   else if (session.requiresLogin) competitionReason = "Vuelve a iniciar sesión con esta cuenta para competir.";
   else if (!session.hasSession) competitionReason = "Inicia sesión para competir.";
   else if (membership.status === "checking") competitionReason = membership.title;
   else if (data.membership?.canPlayCompetition === false) competitionReason = membership.description;
-  else if (readiness.canPlayCompetition === false) competitionReason = firstReadinessBlocker(readiness, "Este pack todavía no está preparado para competir.");
+  else if (readiness.canPlayCompetition === false) competitionReason = deriveGameNotice(state)?.title || "La competición no está disponible.";
 
   let practiceReason = null;
   if (busyReason) practiceReason = busyReason;
   else if (!game) practiceReason = "Selecciona un pack para practicar.";
-  else if (readiness.canPractice === false) practiceReason = firstReadinessBlocker(readiness, pack.description);
+  else if (readiness.canPractice === false) practiceReason = pack.description;
 
   let manualReason = null;
   if (busyReason) manualReason = busyReason;

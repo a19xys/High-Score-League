@@ -26,6 +26,7 @@ const { writeDiagnosticReport } = require("../src/diagnostic-logs");
 const { listJsonFiles, readEventFile } = require("../src/event-files");
 const { launchMame, launchMameDetailed } = require("../src/mame-launcher");
 const attempts = require("../src/attempt/launcher.cjs").createAttemptService();
+const { readPlayerScores } = require("../src/player-scores");
 const { formatPlayTime } = require("../src/playtime-format");
 const { createPlayTimeRecorder } = require("../src/playtime-recorder");
 const { createPlayTimeStore } = require("../src/playtime-store");
@@ -83,6 +84,7 @@ const { derivePackRevisionStatus, isRevisionManagedPack } = require("../src/pack
 const { readFailureNote } = require("../src/file-queue");
 const {
   applyScopedQueue,
+  derivePackKey,
   derivePlayerKey,
   resolveScopedQueue,
   hashPart,
@@ -421,6 +423,58 @@ async function shutdownPlayTime() {
   await playTimeRecorder.finalizeAll();
 }
 
+// Historical JSON queues belong to one account and pack. Read other folders
+// only on demand. Never import, move or resubmit a historical event.
+async function getArchivedScores() {
+  const config = loadRuntimeConfig();
+  const session = await getAuthState(config, { deferRemote: true });
+  if (!session.hasSession || !session.userId) return null;
+  const library = await librarySnapshotAuthority.read(config);
+  const archives = await readArchivedQueues(config, session, library.packs);
+  return { owner: session.userId, archives };
+}
+
+async function readArchivedQueues(config, session, packs) {
+  const root = path.join(config.userDataDir, "players", derivePlayerKey(session), "packs");
+  const archives = [];
+  const folders = await fsp.readdir(root, { withFileTypes: true }).catch(error => {
+    if (error.code === "ENOENT") return [];
+    throw error;
+  });
+  const known = new Map(packs.map(pack => [derivePackKey({ pack }), pack]));
+  for (const folder of folders) {
+    if (!folder.isDirectory() || !folder.name.startsWith("pack_")) continue;
+    const pack = known.get(folder.name);
+    const events = path.join(root, folder.name, "events");
+    for (const box of ["pending", "failed", "sent"]) {
+      const result = await readQueueBox(path.join(events, box), box, { ...config, eventsFailedDirAbs: path.join(events, "failed") });
+      if (result.unavailable) throw Error("No se pudo leer el archivo de partidas.");
+      for (const item of result.items) {
+        archives.push({
+          ...item, historical: true, packKey: folder.name,
+          weekId: item.weekId || pack?.weekId, packId: item.packId || pack?.packId, title: pack?.title,
+        });
+      }
+    }
+  }
+  return archives;
+}
+
+async function getPlayerScores() {
+  const config = loadRuntimeConfig();
+  // The result covers the whole account. Changing packs must not cancel it.
+  const signal = getRemoteOperationSignal();
+  const session = await getAuthState(config, { deferRemote: true });
+  const owner = session.userId;
+  if (!session.hasSession || !owner || session.requiresLogin) return { status: "unavailable" };
+  return readPlayerScores({
+    config, owner, signal,
+    resolveSession: ({ force }) => resolveCanonicalSessionResult(config, {
+      userId: owner, connected: true, force, signal,
+    }),
+  });
+}
+
 function getRemoteOperationSignal() {
   return remoteOperationSignalProvider?.() || null;
 }
@@ -501,7 +555,7 @@ function deriveLibraryIssueConfig(baseConfig, item) {
       developer: item.developer || null,
       genre: item.genre || [],
       publisher: item.publisher || null,
-      shortDescription: "Este pack necesita atencion antes de poder jugarse.",
+      shortDescription: null,
       subtitle: item.subtitle || null,
       title: item.title,
       year: item.year || null,
@@ -950,6 +1004,7 @@ function summarizeDiagnoseReport(report) {
 }
 
 function eventResultToQueueItem(box, result, metadata = {}) {
+  const identity = result.event?.competitionIntegrity;
   return {
     box,
     detectedAt: result.event?.detectedAt || null,
@@ -958,6 +1013,11 @@ function eventResultToQueueItem(box, result, metadata = {}) {
     failure: metadata.failure || null,
     fullPath: result.fullPath,
     game: result.event?.game || null,
+    duplicateKey: result.event?.duplicateKey || null,
+    weekId: identity?.weekId || result.event?.weekId || null,
+    packId: identity?.packId || result.event?.packId || null,
+    runId: identity?.runId || null,
+    candidateId: identity?.event?.candidateId || null,
     ok: result.ok,
     rom: result.event?.rom || null,
     score: Number.isFinite(result.event?.score) ? result.event.score : null,
@@ -1007,6 +1067,7 @@ async function readQueueBox(dir, box, config = null) {
       count: 0,
       dir,
       error: normalizeMessage(error),
+      unavailable: error.code !== "ENOENT",
       exists: false,
       items: [],
       validCount: 0,
@@ -1974,7 +2035,7 @@ async function playCompetitionActionReserved(options = {}) {
   return {
     action:'play-competition', mameSpawned, launchAttempted:mameSpawned, phase:'mame-closed',
     ok:outcome?.ok===true, exitCode:outcome?.ok?0:1,
-    summary:outcome?.ok?'Partida finalizada. Consulta Actividad.':outcome?.error||'No se pudo iniciar la competición.',
+    summary:outcome?.ok?'Partida finalizada. Consulta Mis puntuaciones.':outcome?.error||'No se pudo iniciar la competición.',
     lines:outcome?.error?[outcome.error]:[],
     state:await readState({deferRemoteMembership:true}),
   };
@@ -3046,7 +3107,7 @@ async function activateLibraryPack(packId, options = {}) {
 }
 
 module.exports = {
-  attempts, resumeAttempts,
+  attempts, resumeAttempts, getPlayerScores, getArchivedScores, readArchivedQueues,
   isGameInProgress: () => activeMameLaunchReservationCount > 0 || activeMameRunCount > 0,
   applyCompetitionAuthorityState,
   activateLibraryPack,

@@ -85,7 +85,7 @@ test("theme toggle preserves its node and closes account UI before applying the 
   );
   const clickBranch = renderer.slice(
     renderer.indexOf('if (action === "toggle-theme")'),
-    renderer.indexOf('if (action === "show-settings")'),
+    renderer.indexOf('if (action === "toggle-account-menu")'),
   );
 
   assert.match(synchronizer, /name === "header-theme" && syncThemeControlRegion\(region, html\)/);

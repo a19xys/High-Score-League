@@ -1,6 +1,7 @@
 import { escapeHtml } from "./html.js";
 import { renderIcon } from "./icon.js";
 import {
+  deriveGameNotice,
   deriveGameSummaryPresentation,
   derivePackPresentation,
   derivePrimaryActions,
@@ -8,7 +9,6 @@ import {
 import { renderActivitySummaryCard } from "./queue-panel.js";
 import {
   renderAvailabilityButton,
-  renderBlockingReasons,
   renderContextNotice,
 } from "./status-primitives.js";
 
@@ -108,13 +108,20 @@ function renderPackMetadata(game) {
   `;
 }
 
-function renderPackErrors(game, readiness, bridge) {
-  const pack = derivePackPresentation({ game, readiness, bridge });
-  if (!["duplicate", "invalid", "mame-unavailable"].includes(pack.status)) {
-    return "";
+function renderGameNotice(state) {
+  const notice = deriveGameNotice(state);
+  if (!notice) return "";
+  const { membership, runtime } = state.data;
+  const actions = [];
+  if (notice.status === "mame-unavailable" && runtime?.source !== "bundled") {
+    actions.push(["choose-shared-mame-runtime", "Elegir emulador"]);
   }
-
-  return renderContextNotice(pack, { className: "pack-error-panel" });
+  if (notice.status === "not-member" && membership?.joinUrl) actions.push(["open-membership-url", "Unirme"]);
+  if (["not-member", "membership-unknown"].includes(notice.status)
+      && state.data.session?.hasSession && state.connectivity?.reachability === "connected" && membership?.status !== "checking") {
+    actions.push(["check-membership", "Comprobar participación"]);
+  }
+  return renderContextNotice(notice, { className: "pack-error-panel", actions, busy: state.busy });
 }
 
 const HSL_FALLBACK_LOGO_URL = "./assets/brand/logo-horizontal.png";
@@ -187,6 +194,8 @@ export function renderGameVisualRegion(state) {
 
 const HERO_PACK_ERROR_IGNORED_CHECK_IDS = new Set([
   "membership",
+  "manual",
+  "ranking",
   "session",
   "scope",
   "web-base-url",
@@ -202,7 +211,6 @@ export function deriveGameHeroStatusPresentation(state) {
   const pack = derivePackPresentation({ game, readiness, bridge: data.bridge });
   const summary = deriveGameSummaryPresentation(state);
   const hasCanonicalPackError = ["duplicate", "invalid", "mame-unavailable"].includes(pack.status)
-    || ["error", "invalid"].includes(readiness.status)
     || (game.errors || []).length > 0
     || (readiness.checks || []).some((check) => (
       check?.level === "error" && !HERO_PACK_ERROR_IGNORED_CHECK_IDS.has(check.id)
@@ -229,7 +237,7 @@ export function deriveGameHeroStatusPresentation(state) {
     };
   }
 
-  if (summary.status === "competition-ready") {
+  if (summary.status === "competition-ready" && !deriveGameNotice(state)) {
     return {
       accessibleLabel: "Pack listo",
       icon: "check",
@@ -284,13 +292,12 @@ export function renderGameIdentityRegion(state) {
     </div>
     ${description ? `<p class="ready-copy">${escapeHtml(description)}</p>` : ""}
     ${renderPackMetadata(game)}
-    ${renderPackErrors(game, data.readiness, data.bridge)}
+    ${renderGameNotice(state)}
   `;
 }
 
 export function renderGameActionsRegion(state) {
   const actions = derivePrimaryActions(state);
-  const orderedActions = [actions.competition, actions.practice, actions.manual, actions.ranking];
 
   return `
     <div class="primary-actions action-grid">
@@ -299,7 +306,6 @@ export function renderGameActionsRegion(state) {
       ${renderAvailabilityButton(actions.manual, { className: "secondary-action compact-action action-tile" })}
       ${renderAvailabilityButton(actions.ranking, { className: "secondary-action compact-action action-tile" })}
     </div>
-    ${renderBlockingReasons(orderedActions)}
   `;
 }
 

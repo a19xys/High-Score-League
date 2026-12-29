@@ -1080,6 +1080,14 @@ function registerIpc() {
     state: null,
   });
   ipcMain.handle("launcher:decline-windows-update", () => windowsUpdate?.decline() || null);
+  ipcMain.handle("launcher:get-archived-scores", async () => {
+    const result = activeUserId && await service.getArchivedScores();
+    return result?.owner === activeUserId ? result : null;
+  });
+  ipcMain.handle("launcher:get-player-scores", async () => {
+    const result = isCommittedConnected(connectivity.getState()) && activeUserId && await service.getPlayerScores();
+    return result?.owner === activeUserId ? result : { status: "unavailable" };
+  });
   ipcMain.handle("launcher:get-connectivity-state", () => connectivity.getState());
   ipcMain.on("launcher:connectivity-applied", (_event, timing) => {
     connectivityRendererTiming = {

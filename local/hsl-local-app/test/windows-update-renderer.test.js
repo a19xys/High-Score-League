@@ -71,11 +71,14 @@ test("accept closes and enters Busy synchronously, then waits theme and preferen
 test("dialog copy, safe initial focus, decline semantics and non-catastrophic error recovery stay integrated", async () => {
   const dialogSource = await fsp.readFile(path.join(__dirname, "..", "gui", "renderer", "components", "app-dialog.js"), "utf8");
   const appSource = await fsp.readFile(path.join(__dirname, "..", "gui", "renderer", "app.js"), "utf8");
-  assert.match(dialogSource, /Hay una nueva versión de High Score League\. ¿Quieres actualizar ahora\?/);
-  assert.match(dialogSource, /action: "decline-windows-update", autofocus: true, label: "Ahora no"/);
-  assert.match(dialogSource, /action: "accept-windows-update", label: "Actualizar", variant: "primary"/);
+  const { renderAppDialog } = await import("../gui/renderer/components/app-dialog.js");
+  const dialog = renderAppDialog({ activeDialog: { type: "windows-update", version: "0.3.2" }, windowsUpdate: { currentVersion: "0.3.1" } });
+  assert.match(dialog, /v0\.3\.1[\s\S]*v0\.3\.2/);
+  assert.match(appSource, /data-action="resume-windows-update"/);
+  assert.match(dialogSource, /action: "decline-windows-update", autofocus: true, label: "Más tarde"/);
+  assert.match(dialogSource, /action: "accept-windows-update", label: "Actualizar ahora", variant: "primary"/);
   assert.match(appSource, /activeDialog\?\.type === "windows-update"\) declineWindowsUpdate\(\)/);
-  assert.match(appSource, /busyLabel: "Descargando actualización\.\.\."/);
+  assert.match(appSource, /busyLabel: "Descargando actualización"/);
   assert.match(appSource, /activeDialog: \{ type: "windows-update-error" \}[\s\S]*busy: false/);
   assert.match(appSource, /await prepareAndAcceptWindowsUpdate/);
   assert.match(appSource, /waitForTheme: \(\) => themeToggleQueue/);

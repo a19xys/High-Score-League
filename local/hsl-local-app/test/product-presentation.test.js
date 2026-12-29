@@ -140,7 +140,7 @@ test("pack presentation separates incompatible, duplicate and practice-only pack
   const incompatible = derivePackPresentation({ game: {}, bridge: { errorCode: "unsupported_pack_version" } });
   assert.equal(incompatible.status, "invalid");
   assert.equal(incompatible.severity, "blocked");
-  assert.match(incompatible.description, /formato 2/);
+  assert.match(incompatible.description, /descarga el pack más reciente/);
   assert.equal(derivePackPresentation({ game: {}, readiness: { ...ready, canPlayCompetition: false } }).status, "practice-only");
   assert.equal(derivePackPresentation({ game: {}, readiness: { ...ready, canPractice: false } }).severity, "blocked");
 });
@@ -213,7 +213,7 @@ test("primary actions use deterministic competition precedence and preserve prac
       readiness: { ...state().data.readiness, canPlayCompetition: false, canPractice: false },
     },
   });
-  assert.match(derivePrimaryActions(duplicate).competition.reason, /varios packs/);
+  assert.match(derivePrimaryActions(duplicate).competition.reason, /dos o más copias/);
   const noSession = state({ data: { session: { hasSession: false, requiresLogin: false }, readiness: { ...state().data.readiness, canPlayCompetition: false } } });
   const noSessionActions = derivePrimaryActions(noSession);
   assert.match(noSessionActions.competition.reason, /Inicia sesión/);
@@ -253,7 +253,7 @@ test("primary actions consumen la proyeccion competitiva para semanas y no convi
   });
   const actions = derivePrimaryActions(closed);
   assert.equal(actions.competition.available, false);
-  assert.match(actions.competition.reason, /cerrada/);
+  assert.match(actions.competition.reason, /ha terminado/);
   assert.equal(actions.practice.available, true);
 
   const rejectedConsumer = deriveMembershipPresentation(

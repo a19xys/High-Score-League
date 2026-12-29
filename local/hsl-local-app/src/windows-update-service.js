@@ -136,6 +136,7 @@ function createWindowsUpdateService(options = {}) {
     };
     const lastErrorCode = safeErrorCode(error, fallbacks[phase] || "UPDATE_FAILED");
     diagnostic({ event: "windows-update-error", phase, errorCode: lastErrorCode });
+    if (phase === "install") installRequested = false;
     publish({ lastErrorCode, progress: null, state: "error" });
     return lastErrorCode;
   }
@@ -280,17 +281,20 @@ function createWindowsUpdateService(options = {}) {
   function decline() {
     if (shutdown || state.state !== "available") return getState();
     accepted = false;
-    return publish({ declinedThisRun: true, progress: null, state: "idle" });
+    return publish({ declinedThisRun: true, progress: null, state: "available" });
   }
 
   function accept() {
     if (activeDownloadPromise) return activeDownloadPromise;
-    if (shutdown || state.state !== "available" || state.declinedThisRun || !updater) {
+    if (shutdown || !offer || !["available", "error"].includes(state.state) || !updater) {
       return Promise.resolve({ errorCode: "UPDATE_NOT_AVAILABLE", ok: false, state: getState() });
     }
 
     accepted = true;
     publish({
+      declinedThisRun: false,
+      downloadedAt: null,
+      installRequestedAt: null,
       downloadStartedAt: asIsoTimestamp(now),
       lastErrorCode: null,
       progress: null,
@@ -299,16 +303,17 @@ function createWindowsUpdateService(options = {}) {
     activeDownloadPromise = new Promise((resolve) => {
       resolveActiveDownload = resolve;
     });
+    const attempt = activeDownloadPromise;
     Promise.resolve()
       .then(() => updater.downloadUpdate(checkCancellationToken || undefined))
       .then(() => {
-        if (!shutdown && state.state === "downloading") {
+        if (!shutdown && attempt === activeDownloadPromise && state.state === "downloading") {
           const errorCode = recordError(null, "download");
           settleDownload({ errorCode, ok: false, state: getState() });
         }
       })
       .catch((error) => {
-        if (shutdown) return;
+        if (shutdown || attempt !== activeDownloadPromise) return;
         if (state.state === "downloading") {
           const errorCode = recordError(error, "download");
           settleDownload({ errorCode, ok: false, state: getState() });

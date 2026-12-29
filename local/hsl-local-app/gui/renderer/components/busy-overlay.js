@@ -255,6 +255,12 @@ export function renderBusyOverlay(state) {
   }
 
   const content = busyContentFromLabel(startupVisible ? "Iniciando" : state.busyLabel);
+  if (state.busyLabel === "Descargando actualización") {
+    const { state: phase, progress } = state.windowsUpdate;
+    const percent = progress ? " · " + Math.floor(progress.percent) + " %" : "";
+    content.title = phase === "installing" ? "Instalando actualización…" : "Descargando actualización" + percent;
+    content.hint = "El launcher se reiniciará en cuanto termine.";
+  }
   const label = `${content.title} ${content.hint}`;
 
   return `

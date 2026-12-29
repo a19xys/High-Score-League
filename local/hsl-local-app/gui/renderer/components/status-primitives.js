@@ -38,15 +38,16 @@ export function renderStatusBadge(model, { className = "" } = {}) {
   `;
 }
 
-export function renderContextNotice(model, { className = "" } = {}) {
+export function renderContextNotice(model, { className = "", actions = [], busy = false } = {}) {
   if (!model) return "";
   const severity = model.severity || "neutral";
   return `
-    <section class="state-notice state-notice--${escapeHtml(severity)} ${escapeHtml(className)}" data-severity="${escapeHtml(severity)}">
+    <section role="status" class="state-notice state-notice--${escapeHtml(severity)} ${escapeHtml(className)}" data-severity="${escapeHtml(severity)}">
       <div class="state-notice__icon" aria-hidden="true">${renderIcon(model.icon || "info", { size: "sm" })}</div>
       <div class="state-notice__copy">
         <strong>${escapeHtml(model.title)}</strong>
         ${model.description ? `<p>${escapeHtml(model.description)}</p>` : ""}
+        ${actions.map(([action, label]) => `<button type="button" class="notice-action" data-action="${action}" ${busy ? "disabled" : ""}>${label}</button>`).join("")}
       </div>
     </section>
   `;
@@ -61,6 +62,7 @@ export function renderAvailabilityButton(model, { className = "", iconClassName 
       ${renderIcon(model.icon, { className: `${iconClassName} icon-slot icon-slot--${model.icon}` })}
       <span class="${escapeHtml(labelClassName)}">${escapeHtml(model.label)}</span>
     </button>
+    ${reasonReference ? `<span class="sr-only" id="${escapeHtml(model.reasonId)}">${escapeHtml(model.reason)}</span>` : ""}
   `;
 }
 

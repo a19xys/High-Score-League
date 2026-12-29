@@ -8,6 +8,21 @@ const { promisify } = require("node:util");
 const execFileAsync = promisify(execFile);
 const enabled = process.env.HSL_RUN_BROWSERWINDOW_TESTS === "1";
 
+test("BrowserWindow exercises player scores, offline, diagnostics and the deferred updater", { skip: !enabled, timeout: 60_000 }, async () => {
+  const { stdout } = await execFileAsync(require("electron"), [
+    path.join(__dirname, "..", "test-support", "library-browserwindow-fixture-main.cjs"),
+  ], {
+    env: { ...process.env, ELECTRON_DISABLE_SECURITY_WARNINGS: "true",
+      HSL_LIBRARY_CHECK_ONLY: "player-scores", HSL_LIBRARY_PACK_COUNT: "2",
+      HSL_LIBRARY_TRACE_VISIBLE: "1", HSL_LIBRARY_USE_GPU: "1", HSL_LIBRARY_QUIET: "1" },
+    windowsHide: true,
+  });
+  const views = JSON.parse(stdout.trim());
+  assert.equal(views.length, 16);
+  assert.deepEqual(new Set(views.map(view => view.theme)), new Set(["light", "dark"]));
+  assert.ok(views.every(view => view.overflow.length === 0));
+});
+
 function sameRect(a, b) {
   return a.height === b.height && a.left === b.left && a.top === b.top && a.width === b.width;
 }
@@ -439,7 +454,8 @@ test("BrowserWindow preserves every library frame and keeps the final visual con
   assert.equal(result.heroAndDrawers.titlebar.activityUnchanged, true);
   assert.equal(result.heroAndDrawers.titlebar.betweenUnchanged, true);
   assert.ok(result.heroAndDrawers.titlebar.byteLength > 0);
-  for (const icon of Object.values(result.heroAndDrawers.headerIcons)) {
+  assert.equal(result.heroAndDrawers.headerIcons.settings, false);
+  for (const icon of [result.heroAndDrawers.headerIcons.theme]) {
     assert.equal(icon.buttonHeight, 38);
     assert.equal(icon.buttonWidth, 38);
     assert.equal(icon.iconHeight, 18);

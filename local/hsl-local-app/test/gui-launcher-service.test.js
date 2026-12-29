@@ -1022,9 +1022,9 @@ test("renderer product hierarchy includes connection, player actions, activity a
   assert.match(app, /aria-label="Cerrar"/);
   assert.match(app, /action === "show-activity-details"[\s\S]*!store\.getState\(\)\.data\?\.session\?\.hasSession[\s\S]*return/);
   assert.match(app, /event\.key !== "Escape"/);
-  assert.match(app, /event\.key === "D" && event\.ctrlKey && event\.shiftKey/);
+  assert.match(app, /event\.key\.toLowerCase\(\) === "d" && event\.ctrlKey && event\.shiftKey/);
   assert.match(app, /!target\.closest\("\[data-account-menu\]"\)/);
-  assert.match(app, /Configuración/);
+  assert.match(app, /Herramientas de diagnóstico/);
   assert.match(app, /renderLibraryPanel\(state\)[\s\S]*renderGamePanel\(state(?:,|\))/);
   assert.equal(/renderQueuePanel\(state\)|advanced-entry|show-advanced-options/.test(app), false);
   assert.equal(/renderPlayerSummary/.test(app), false);
@@ -1053,7 +1053,7 @@ test("renderer product hierarchy includes connection, player actions, activity a
   assert.match(header, /data-action="toggle-account-menu"/);
   assert.match(header, /<strong>Cuentas<\/strong>/);
   assert.match(header, /data-action="switch-account"/);
-  assert.equal(/data-action="logout"/.test(header), false);
+  assert.match(header, /data-action="logout"/);
   assert.match(header, /account-row__check/);
   assert.match(header, /icon-slot--check/);
   assert.match(header, /renderIcon\("user"/);
@@ -1129,11 +1129,11 @@ test("renderer product hierarchy includes connection, player actions, activity a
   assert.equal(/badge badge-muted week-chip/.test(gamePanel), false);
   assert.match(presentation, /"open-manual", "Manual", "manual"/);
   assert.doesNotMatch(gamePanel, /renderGameStatusRegion|data-render-region="game-status"|renderStatusBadge\(status\)/);
-  assert.match(queuePanel, /renderStatusBadge/);
-  assert.match(gamePanel, /function renderPackErrors\(game, readiness, bridge\)/);
+  assert.match(queuePanel, /score-status/);
+  assert.match(gamePanel, /deriveGameNotice/);
   assert.match(presentation, /Pack duplicado/);
   assert.doesNotMatch(gamePanel, /duplicatePaths|pack-error-paths/);
-  assert.match(gamePanel, /renderPackErrors\(game, data\.readiness, data\.bridge\)/);
+  assert.match(gamePanel, /renderGameNotice\(state\)/);
   assert.doesNotMatch(gamePanel, /\.slice\(0, 4\)/);
   assert.match(gamePanel, /renderAvailabilityButton/);
   assert.match(gamePanel, /action-grid/);
@@ -1144,23 +1144,23 @@ test("renderer product hierarchy includes connection, player actions, activity a
   assert.equal(/function renderPackLogo|class="pack-logo"|pack-title-row[\s\S]{0,220}renderHeroLogo/.test(gamePanel), false);
   assert.equal(/getReadyLabel|Competicion|Pack abierto|Ultimo pack cargado|Cola cuenta \+ pack|Pack abierto correctamente|Listo para competir|Sincronizacion automatica lista|data-action="check-membership"/.test(gamePanel), false);
   assert.equal(/game-panel__score/.test(gamePanel), false);
-  assert.match(queuePanel, /Actividad local/);
-  assert.match(queuePanel, /Inicia sesión para ver tu actividad local/);
-  assert.match(queuePanel, /activity-summary-card--locked/);
-  assert.match(queuePanel, /activity-panel--locked/);
+  assert.match(queuePanel, /Mis puntuaciones/);
+  assert.match(queuePanel, /Inicia sesión para ver tus puntuaciones/);
+  assert.match(queuePanel, /Récord personal oficial/);
+  assert.match(queuePanel, /Última puntuación oficial/);
   assert.match(queuePanel, /data-action="show-activity-details"/);
-  assert.match(queuePanel, /getActivitySummary/);
+  assert.match(queuePanel, /scoreSummary/);
   assert.equal(/activity-summary-card__label/.test(queuePanel), false);
   assert.equal(/activity-summary-card__copy[\s\S]{0,90}Actividad local/.test(queuePanel), false);
   assert.match(presentation, /icon: "sync-pending"/);
   assert.match(presentation, /icon: "sync-ok"/);
   assert.match(presentation, /icon: "sync-error"/);
-  assert.match(queuePanel, /renderIcon\(summary\.icon/);
+  assert.match(queuePanel, /renderIcon\("ranking"/);
   assert.match(queuePanel, /renderIcon\("chevron-right"/);
   assert.match(queuePanel, /activity-details-button/);
   assert.equal(/\$\{totals\.pending\} pendientes/.test(queuePanel), false);
   assert.match(queuePanel, /renderActivityDrawer/);
-  assert.match(queuePanel, /Puntuaciones con error/);
+  assert.match(queuePanel, /Requiere atención/);
   assert.match(devTools, /data-action="check-membership"/);
   assert.match(styles, /\.app-main/);
   assert.match(styles, /--launcher-content-max-width: 1760px/);
@@ -1283,7 +1283,7 @@ test("renderer product hierarchy includes connection, player actions, activity a
   assert.match(styles, /HSL-MANROPE-TYPOGRAPHY-1/);
   assert.match(styles, /\.game-metadata-value,[\s\S]*\.game-detail-card \.compact-action \.action-button-label[\s\S]*font-weight: 700/);
   assert.match(styles, /\.game-title-main h2,[\s\S]*\.busy-overlay__message,[\s\S]*font-weight: 800/);
-  assert.equal(styles.lastIndexOf("font-size: 24px") > styles.lastIndexOf("font-size: 19px"), true);
+  assert.match(styles, /@container \(min-width: 860px\)[\s\S]*\.action-grid[\s\S]*\.action-button-label \{ font-size: 19px/);
   assert.equal(styles.lastIndexOf("font-size: 20px") > styles.lastIndexOf("font-size: 16.5px"), true);
   assert.equal(styles.lastIndexOf("width: 38px") > styles.lastIndexOf("width: 34px"), true);
   assert.match(styles, /\.play-button \.ui-icon__fallback,[\s\S]*\.secondary-action \.ui-icon__fallback[\s\S]*display: none !important/);
@@ -1366,7 +1366,7 @@ test("renderer product hierarchy includes connection, player actions, activity a
   assert.match(header, /connection-chip/);
   assert.match(header, /session-chip/);
   assert.match(header, /toggle-theme/);
-  assert.match(header, /show-settings/);
+  assert.doesNotMatch(header, /show-settings/);
   assert.match(styles, /\.drawer-layer[\s\S]*grid-template-rows: auto 1fr/);
   assert.match(styles, /\.drawer-layer[\s\S]*overflow: hidden/);
   assert.match(styles, /\.drawer-body[\s\S]*overflow-y: auto/);
@@ -2083,7 +2083,7 @@ test("launcher service and renderer expose account switcher without tokens", asy
   assert.match(header, /title="\$\{escapeHtml\(sessionChipLabel\)\}"/);
   assert.match(header, /aria-label="\$\{escapeHtml\(sessionChipLabel\)\}"/);
   assert.equal(/Iniciar sesión/.test(header), false);
-  assert.equal(/Cerrar sesión/.test(header), false);
+  assert.match(header, /Cerrar sesión/);
   assert.match(header, /accountLabel = session\?\.hasSession \? accountAriaLabel\(activeAccount\) : SESSION_CHIP_EMPTY_LABEL/);
   assert.match(header, /sessionChipLabel = `\$\{accountLabel\}\. \$\{sessionPresentation\.title\}`/);
   assert.match(app, /authEmail/);
@@ -2175,8 +2175,8 @@ test("pack directory actions are exposed without legacy location UI", async () =
   assert.match(app, /window\.hslLauncher\.rescanPackDirectory/);
   assert.match(app, /window\.hslLauncher\.setLibraryPreferences/);
   assert.match(app, /window\.hslLauncher\.toggleLibraryFavorite/);
-  assert.match(app, /action === "show-settings"/);
-  assert.match(header, /data-action="show-settings"/);
+  assert.match(libraryPanel, /data-action="import-pack"/);
+  assert.doesNotMatch(header, /data-action="show-settings"/);
   assert.match(libraryPanel, /data-action="choose-pack-directory"/);
   assert.match(libraryPanel, /<h2 class="library-heading-title">[\s\S]*Biblioteca[\s\S]*<\/h2>[\s\S]*data-action="open-pack-directory"[\s\S]*data-action="rescan-pack-directory"/);
   assert.equal(/<span>Reescanear<\/span>|<span>Abrir carpeta<\/span>/.test(libraryPanel), false);
@@ -2211,6 +2211,11 @@ test("eventResultToQueueItem maps local event files to renderer-safe rows", () =
   assert.deepEqual(row, {
     box: "pending",
     detectedAt: "2026-05-24T22:08:00Z",
+    duplicateKey: null,
+    weekId: null,
+    packId: null,
+    runId: null,
+    candidateId: null,
     errors: [],
     failure: null,
     filename: "score.json",

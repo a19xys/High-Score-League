@@ -1,6 +1,6 @@
 const PACK_IMPORT_BLOCKS = Object.freeze({
   "clean-install-required": ["Se necesita una instalación limpia", "Esta copia no admite actualización automática. Instala la revisión publicada en una biblioteca nueva o vacía. Se conservará la instalación anterior."],
-  "unsupported-pack-version": ["Formato de pack incompatible", "Instala un pack de formato 2. Tus archivos se conservan."],
+  "unsupported-pack-version": ["Actualiza este juego", "Para poder jugar, descarga el pack más reciente desde la web de High Score League."],
   "revision-unknown": ["Revisión sin confirmar", "No se ha podido confirmar la revisión publicada. Vuelve a intentarlo más tarde."],
 });
 
@@ -138,12 +138,12 @@ function renderLibraryLocationDialog(dialog) {
   `;
 }
 
-function renderWindowsUpdateDialog() {
+function renderWindowsUpdateDialog(state) {
   const titleId = "app-dialog-windows-update-title";
   const descriptionId = "app-dialog-windows-update-description";
   const buttons = [
-    { action: "decline-windows-update", autofocus: true, label: "Ahora no", variant: "secondary" },
-    { action: "accept-windows-update", label: "Actualizar", variant: "primary" },
+    { action: "decline-windows-update", autofocus: true, label: "Más tarde", variant: "secondary" },
+    { action: "accept-windows-update", label: "Actualizar ahora", variant: "primary" },
   ];
 
   return `
@@ -152,7 +152,7 @@ function renderWindowsUpdateDialog() {
         <div class="app-dialog__header">
           <p class="eyebrow">Actualización disponible</p>
           <h2 id="${titleId}">Actualizar High Score League</h2>
-          <p id="${descriptionId}">Hay una nueva versión de High Score League. ¿Quieres actualizar ahora?</p>
+          <p id="${descriptionId}">Tienes instalada la versión <strong>v${escapeHtml(state.windowsUpdate.currentVersion)}</strong>. Está disponible la <strong>v${escapeHtml(state.activeDialog.version)}</strong>. El launcher se reiniciará al actualizar.</p>
         </div>
         <div class="app-dialog__actions app-dialog__actions--windows-update">
           ${buttons.map(renderDialogButton).join("")}
@@ -170,11 +170,12 @@ function renderWindowsUpdateErrorDialog() {
       <section class="app-dialog app-dialog--windows-update" role="dialog" aria-modal="true" aria-labelledby="${titleId}" aria-describedby="${descriptionId}" data-dialog>
         <div class="app-dialog__header">
           <p class="eyebrow">Actualización</p>
-          <h2 id="${titleId}">No se pudo descargar la actualización</h2>
-          <p id="${descriptionId}">No se pudo descargar la actualización. Puedes seguir usando High Score League y se volverá a comprobar la próxima vez que abras la aplicación.</p>
+          <h2 id="${titleId}">No se pudo completar la actualización</h2>
+          <p id="${descriptionId}">Puedes seguir jugando y volver a intentarlo desde la barra inferior.</p>
         </div>
         <div class="app-dialog__actions app-dialog__actions--windows-update">
           ${renderDialogButton({ action: "close-dialog", autofocus: true, label: "Cerrar", variant: "secondary" })}
+          ${renderDialogButton({ action: "accept-windows-update", label: "Reintentar", variant: "primary" })}
         </div>
       </section>
     </div>
@@ -305,7 +306,7 @@ export function renderAppDialog(state) {
   }
 
   if (state?.activeDialog?.type === "windows-update") {
-    return renderWindowsUpdateDialog();
+    return renderWindowsUpdateDialog(state);
   }
 
   if (state?.activeDialog?.type === "windows-update-error") {

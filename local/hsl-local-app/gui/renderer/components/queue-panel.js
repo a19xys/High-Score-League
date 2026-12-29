@@ -1,243 +1,168 @@
 import { escapeHtml } from "./html.js";
 import { renderIcon } from "./icon.js";
-import {
-  deriveQueuePresentation,
-} from "../product-presentation.js";
-import { renderStatusBadge } from "./status-primitives.js";
+import { scoreSummary } from "../player-scores.js";
 
-function formatDetectedAt(value) {
-  if (!value) return "sin fecha";
-  return new Date(value).toLocaleString();
-}
+const points = new Intl.NumberFormat("es-ES", { useGrouping: "always" });
+const dates = new Intl.DateTimeFormat("es-ES", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
+const scoreText = score => Number.isFinite(score) ? points.format(score) : "Sin puntuación";
+const dateText = value => value && Number.isFinite(+new Date(value)) ? dates.format(new Date(value)) : "Fecha desconocida";
+const labels = {
+  official: "Confirmada",
+  pending: "Pendiente",
+  attention: "Requiere atención",
+  invalid: "Invalidada",
+  sent: "Enviada",
+};
 
-function renderQueueItem(item) {
-  const status = item.historical ? "Histórica" : item.receipt ? "Confirmada" : item.delivery === "uncertain" ? "Sin confirmar" : "Pendiente";
-  const score = item.score === null ? "sin puntuación" : item.score.toLocaleString();
-  const errorText = item.errors.length > 0 ? `<p class="queue-error">${escapeHtml(item.errors.join("; "))}</p>` : "";
-
-  return `
-    <li class="queue-item">
-      <div>
-        <strong>${escapeHtml(item.game || item.rom || "Puntuación local")}</strong>
-        <p>${escapeHtml(score)} · ${escapeHtml(formatDetectedAt(item.detectedAt))}</p>
-        ${item.receipt ? `<small>Acuse ${escapeHtml(item.receipt)}</small>` : ""}
-        ${errorText}
-      </div>
-      <span class="${item.ok ? "badge badge-ok" : "badge badge-error"}">${status}</span>
-    </li>
-  `;
-}
-
-function renderFailedItem(item) {
-  const score = item.score === null ? "sin puntuación" : item.score.toLocaleString();
-  const title = item.game || item.rom || "Puntuación local";
-  const reason = item.failure?.friendlyReason || "No se pudo enviar esta puntuación.";
-  const technicalReason = item.failure?.technicalReason || item.errors.join("; ") || "Sin detalle técnico disponible.";
-
-  return `
-    <li class="queue-item failed-item">
-      <div>
-        <strong>${escapeHtml(title)}</strong>
-        <p>${escapeHtml(score)} · ${escapeHtml(formatDetectedAt(item.detectedAt))}</p>
-        <p class="queue-error">${escapeHtml(reason)}</p>
-        <details class="technical-details">
-          <summary>Ver detalles</summary>
-          <dl>
-            <div>
-              <dt>Archivo</dt>
-              <dd>${escapeHtml(item.filename)}</dd>
-            </div>
-            <div>
-              <dt>Motivo técnico</dt>
-              <dd>${escapeHtml(technicalReason)}</dd>
-            </div>
-          </dl>
-        </details>
-      </div>
-    </li>
-  `;
-}
-
-function renderFailedSection(failed, state) {
-  if (!failed || failed.count === 0) {
-    return "";
+function renderRecord(model, { all = false, drawer = false } = {}) {
+  const { status, best, latest } = model;
+  if (!latest) {
+    const message = {
+      unlinked: "No se pudo identificar la competición. Consulta el historial de todos los juegos.",
+      waiting: "Esperando conexión para consultar tus puntuaciones.",
+      loading: "Consultando tus puntuaciones oficiales…",
+      offline: "Sin conexión. Tus puntuaciones oficiales se consultarán al volver a conectar.",
+      unavailable: "No se pudo consultar el historial oficial. Vuelve a intentarlo en unos instantes.",
+      locked: "Inicia sesión para ver tus puntuaciones oficiales.",
+      ready: all ? "Aún no tienes puntuaciones oficiales." : "Aún no tienes puntuaciones oficiales en esta competición.",
+    }[status];
+    return `<p class="score-message" role="status">${message}</p>`;
   }
 
-  const countText = failed.count === 1
-    ? "1 puntuación requiere atención"
-    : `${failed.count} puntuaciones requieren atención`;
-  const items = failed.items.slice(0, 5);
-
-  return `
-    <section class="attention-section">
-      <div class="panel-heading compact">
-        <div>
-          <h3>Puntuaciones con error</h3>
-          <p>${countText}. Consulta el motivo de cada intento.</p>
-        </div>
-        ${renderStatusBadge({ severity: "warning", icon: "warning", title: "Requieren atención", description: "Estas puntuaciones siguen guardadas localmente." })}
-      </div>
-      <p class="attention-copy">Los intentos interrumpidos y los rechazos definitivos se conservan sin reenviarse.</p>
-      <ul class="queue-list">${items.map((item) => renderFailedItem(item)).join("")}</ul>
-    </section>
-  `;
-}
-
-export function renderQueuePanel(state) {
-  const pending = state.data?.queue?.pending;
-  const hasSession = Boolean(state.data?.session?.hasSession);
-
-  if (!hasSession) {
-    return `
-      <section class="panel queue-panel activity-panel activity-panel--locked">
-        <div class="panel-heading compact">
-          <div>
-            <h2>Actividad local</h2>
-            <p>Inicia sesión para ver tu actividad local.</p>
-          </div>
-        </div>
-      </section>
-    `;
+  if (all) {
+    return `<div class="score-metrics score-activity">
+      <div><span>Partidas confirmadas</span><strong>${points.format(model.confirmed)}</strong></div>
+      <div><span>Juegos</span><strong>${model.games}</strong></div>
+      <div><span>Última confirmación</span><strong>${dateText(latest.date)}</strong></div>
+    </div>`;
   }
 
-  if (!pending) {
-    return `<section class="panel queue-panel"><h2>Puntuaciones pendientes</h2><p class="muted">Cargando cola local...</p></section>`;
+  if (drawer) {
+    return `<ol class="score-top" aria-label="Mejores puntuaciones oficiales">
+      ${model.top.map((row, i) => `<li>
+        <span>${i === 0 ? "Récord personal" : i === 1 ? "2.ª mejor" : "3.ª mejor"}</span>
+        <strong>${scoreText(row.score)}</strong>
+        <small>${dateText(row.date)}</small>
+      </li>`).join("")}
+    </ol>`;
   }
 
-  const queue = deriveQueuePresentation(state.data?.queue, state.data?.autoSync, state.data?.session);
-
-  return `
-    <section class="panel queue-panel activity-panel">
-      <div class="panel-heading compact">
-        <div>
-          <h2>Actividad local</h2>
-          <p>${escapeHtml(queue.description)}</p>
-        </div>
-        ${renderStatusBadge(queue)}
-      </div>
-      <button class="tool-button activity-details-button" type="button" data-action="show-activity-details">
-        Ver detalles
-        <small>Cola activa</small>
-      </button>
-    </section>
-  `;
+  return `<div class="score-metrics">
+    <div><span>Récord personal oficial</span><strong>${scoreText(best.score)}</strong></div>
+    <div><span>Última puntuación oficial</span><strong>${scoreText(latest.score)}</strong>
+      <small>${dateText(latest.date)}</small>
+    </div>
+  </div>`;
 }
 
-export function getActivitySummary(queue, autoSync = {}) {
-  const model = deriveQueuePresentation(queue, autoSync, { hasSession: true });
-  const tones = { error: "warning", warning: "pending", progress: "pending", info: "pending", success: "ok", neutral: "locked" };
-  return {
-    icon: model.icon,
-    status: model.title,
-    tone: tones[model.severity] || "pending",
-    message: model.description,
-  };
+function renderCounts({ pending, attention }, queue) {
+  const items = [];
+  if (pending) items.push(`${pending} ${pending === 1 ? "pendiente" : "pendientes"} de sincronización`);
+  if (attention) items.push(`${attention} ${attention === 1 ? "requiere" : "requieren"} atención`);
+  if (["pending", "failed", "sent"].some(box => queue?.[box]?.unavailable)) {
+    items.push("No se pudo leer parte de la actividad de este equipo");
+  } else if (queue?.message && !attention) items.push("Revisa la actividad guardada en este equipo");
+  return items.length ? `<p class="score-counts" role="status">${items.join(" · ")}</p>` : "";
 }
 
 export function renderActivitySummaryCard(state) {
-  if (!state.data?.session?.hasSession) {
-    return `
-      <section class="activity-summary-card activity-summary-card--locked">
-        <div class="activity-summary-card__icon" aria-hidden="true">${renderIcon("user", { className: "status-icon icon-slot icon-slot--user" })}</div>
-        <div class="activity-summary-card__copy min-w-0">
-          <strong>Inicia sesión</strong>
-          <p>Inicia sesión para ver tu actividad local.</p>
-        </div>
-      </section>
-    `;
-  }
-
-  const summary = getActivitySummary(state.data?.queue, state.data?.autoSync);
-
+  const hasSession = state.data?.session?.hasSession;
+  const model = scoreSummary(state);
   return `
-    <section class="activity-summary-card activity-summary-card--${summary.tone}">
-      <div class="activity-summary-card__icon" aria-hidden="true">${renderIcon(summary.icon, { className: `status-icon icon-slot icon-slot--${summary.icon}` })}</div>
-      <div class="activity-summary-card__copy min-w-0">
-        <strong>${escapeHtml(summary.status)}</strong>
-        <p>${escapeHtml(summary.message)}</p>
+    <section class="activity-summary-card score-card" aria-label="Mis puntuaciones">
+      <div class="score-heading">
+        <h3>${renderIcon("ranking", { size: "sm" })}Mis puntuaciones</h3>
+        ${hasSession ? `<button class="activity-details-button" type="button" data-action="show-activity-details">
+          Ver historial ${renderIcon("chevron-right", { size: "sm" })}
+        </button>` : ""}
       </div>
-      <button class="activity-details-button activity-summary-card__details" type="button" data-action="show-activity-details">
-        <span>Ver detalles</span>
-        ${renderIcon("chevron-right", { className: "details-chevron", size: "sm" })}
-      </button>
+      ${renderRecord(model)}
+      ${hasSession ? renderCounts(model, state.data.queue) : ""}
     </section>
   `;
 }
 
+function explanation({ kind, local }) {
+  if (kind === "invalid") return "La liga ha invalidado esta puntuación. No cuenta para tu récord.";
+  if (kind === "sent") return "Recibida por la liga. Falta consultar su validez oficial.";
+  if (local?.historical) return "Partida antigua guardada para revisión. No se reenviará automáticamente.";
+  if (kind === "pending") return local?.delivery === "uncertain"
+    ? "Falta la confirmación del servidor. Se comprobará automáticamente."
+    : "Guardada en este equipo. Se enviará automáticamente.";
+  if (kind === "attention") return local?.failure?.friendlyReason || "No se pudo confirmar esta partida.";
+  return "";
+}
+
+function technicalRow(row) {
+  const item = row.local;
+  const lines = [
+    ["Juego", row.packId], ["Semana", row.weekId], ["Acuse", row.id || item?.receipt],
+    ["Sesión", row.runId || item?.runId], ["Candidato", row.candidateId || item?.candidateId],
+    ["Intento", item?.filename], ["Entrega", item?.delivery], ["Motivo", item?.failure?.technicalReason || item?.reason],
+    ["Errores", item?.errors?.join(" · ")],
+  ].filter(([, value]) => value);
+  return lines.map(([label, value]) => `<div><dt>${label}</dt><dd>${escapeHtml(value)}</dd></div>`).join("");
+}
+
+function renderRow(row) {
+  const note = explanation(row);
+  return `<li class="score-row">
+    <div class="score-heading">
+      <strong>${escapeHtml(row.title)}</strong>
+      <span class="score-status score-status--${row.kind}">${labels[row.kind]}</span>
+    </div>
+    ${row.competition ? `<small>${escapeHtml(row.competition)}</small>` : ""}
+    <div class="score-line"><strong>${scoreText(row.score)}</strong><small>${dateText(row.date)}</small></div>
+    ${note ? `<p>${escapeHtml(note)}</p>` : ""}
+    <details class="technical-details"><summary>Detalles técnicos</summary><dl>${technicalRow(row)}</dl></details>
+  </li>`;
+}
+
 export function renderActivityDrawer(state) {
-  if (!state.data?.session?.hasSession) {
-    return `
-      <section class="activity-drawer activity-drawer--locked">
-        <div class="empty-state">Inicia sesión para ver tu actividad local.</div>
-      </section>
-    `;
-  }
-
-  const pending = state.data?.queue?.pending;
-  const failed = state.data?.queue?.failed;
-  const sent = state.data?.queue?.sent;
-  const totals = state.data?.queue?.totals || { failed: 0, pending: 0, sent: 0 };
-  const autoSync = state.data?.autoSync || {};
-  const unscored = state.data?.queue?.unscored || [];
-  const items = pending?.items?.slice(0, 8) || [];
-  const body = items.length > 0
-    ? `<ul class="queue-list">${items.map(renderQueueItem).join("")}</ul>`
-    : `<div class="empty-state">No hay puntuaciones pendientes.</div>`;
-
+  const { game, session, queue, autoSync, scope } = state.data || {};
+  if (!session?.hasSession) return `<p class="empty-state">Inicia sesión para ver tus puntuaciones.</p>`;
+  const all = !game || Boolean(state.allScores);
+  const model = scoreSummary(state, all);
+  const { rows, unscored, details, status } = model;
+  const limit = state.scoreLimit || 30;
+  const context = [game?.displayName, game?.seasonName, game?.weekNumber && `Semana ${game.weekNumber}`].filter(Boolean).join(" · ");
   return `
     <section class="activity-drawer">
-      <div class="activity-stats">
-        <div><strong>${totals.pending}</strong><span>Pendientes</span></div>
-        <div><strong>${totals.sent}</strong><span>Enviadas</span></div>
-        <div class="${totals.failed ? "activity-stat--warning" : ""}"><strong>${totals.failed}</strong><span>Puntuaciones con error</span></div>
-      </div>
-      <div class="activity-details__body">
-        <div class="panel-heading compact">
-          <div>
-            <h3>Puntuaciones pendientes</h3>
-            <p>Cola de seguridad · ${pending?.count || 0} guardadas · ${pending?.validCount || 0} válidas</p>
-          </div>
+      <div class="score-heading">
+        <div class="score-filters" role="group" aria-label="Filtrar historial">
+          ${game ? `<button type="button" data-action="score-current" aria-pressed="${!all}">Este juego</button>` : ""}
+          <button type="button" data-action="score-all" aria-pressed="${Boolean(all)}">Todos los juegos</button>
         </div>
-        ${state.data?.queue?.message ? `<p class="queue-error">${escapeHtml(state.data.queue.message)}</p>` : ""}
-        ${state.data?.queue?.historicalPending ? "<p>Hay entregas antiguas pendientes de conciliación. Se conservan sin reenviar.</p>" : ""}
-        ${body}
-        ${sent?.items?.length ? `<h3>Últimas enviadas</h3><ul class="queue-list">${sent.items.slice(0,5).map(renderQueueItem).join("")}</ul>` : ""}
-        ${renderFailedSection(failed, state)}
-        ${unscored.length ? `<details>
-          <summary>Intentos sin puntuación (${unscored.length})</summary>
-          <p>Estos intentos terminaron antes de registrar una puntuación. No hay nada que reenviar.</p>
-          <ul class="queue-list">${unscored.map(item => `<li class="queue-item">
-            <div><strong>${escapeHtml(item.game)}</strong>
-            <p>Sesión del ${escapeHtml(formatDetectedAt(item.session))} · ${escapeHtml(item.description)}</p>
-            <small>${escapeHtml(item.reason || "Sin finalizar")}</small></div>
-          </li>`).join("")}</ul>
-        </details>` : ""}
-        <details class="technical-details">
-          <summary>Detalles técnicos</summary>
-          <dl>
-            <div>
-              <dt>Auto-sync</dt>
-              <dd>${escapeHtml(autoSync.status || "sin estado")}</dd>
-            </div>
-            <div>
-              <dt>Último intento</dt>
-              <dd>${escapeHtml(autoSync.lastAttemptAt || "-")}</dd>
-            </div>
-            <div>
-              <dt>Último éxito</dt>
-              <dd>${escapeHtml(autoSync.lastSuccessAt || "-")}</dd>
-            </div>
-            <div>
-              <dt>Scope</dt>
-              <dd>${escapeHtml(state.data?.scope?.scopedQueueRoot || "sin scope activo")}</dd>
-            </div>
-            <div>
-              <dt>Enviadas leídas</dt>
-              <dd>${escapeHtml(String(sent?.count || 0))}</dd>
-            </div>
-          </dl>
-        </details>
+        <button class="activity-details-button" type="button" data-action="refresh-scores" ${["ready", "unavailable"].includes(status) ? "" : "disabled"}>
+          ${renderIcon("refresh", { size: "sm" })} ${status === "unavailable" ? "Reintentar" : "Actualizar"}
+        </button>
       </div>
+      <div class="score-card">
+        <h3>${all ? "Actividad oficial" : escapeHtml(context)}</h3>
+        ${renderRecord(model, { all, drawer: true })}
+        ${renderCounts(model, queue)}
+        ${model.archiveStatus === "loading" ? '<p role="status">Consultando partidas antiguas…</p>' : ""}
+        ${model.archiveStatus === "error" ? '<p role="status">No se pudieron leer todas las partidas antiguas de este equipo.</p>' : ""}
+      </div>
+      ${rows.length ? `<h3>Historial</h3>
+        <ol class="score-list">${rows.slice(0, limit).map(renderRow).join("")}</ol>
+        ${rows.length > limit ? `<button type="button" class="tool-button" data-action="more-scores">Ver más puntuaciones (${rows.length - limit})</button>` : ""}` : ""}
+      ${unscored.length ? `<details class="score-archive"><summary>Intentos sin puntuación (${unscored.length})</summary>
+        <p>Estas partidas terminaron sin registrar puntos. No hay nada que reenviar.</p>
+        ${unscored.map(row => `<p>${escapeHtml(row.title)} · ${dateText(row.date)} · ${escapeHtml(row.local.description)}</p>`).join("")}
+      </details>` : ""}
+      <details class="technical-details score-archive">
+        <summary>Detalles técnicos de sincronización</summary>
+        <dl>
+          <div><dt>Estado</dt><dd>${escapeHtml(autoSync?.status || "Sin datos")}</dd></div>
+          <div><dt>Último intento</dt><dd>${escapeHtml(autoSync?.lastAttemptAt || "—")}</dd></div>
+          <div><dt>Último éxito</dt><dd>${escapeHtml(autoSync?.lastSuccessAt || "—")}</dd></div>
+          <div><dt>Carpeta activa</dt><dd>${escapeHtml(scope?.scopedQueueRoot || "—")}</dd></div>
+          ${queue?.message ? `<div><dt>Diagnóstico</dt><dd>${escapeHtml(queue.message)}</dd></div>` : ""}
+          ${unscored.map(technicalRow).join("")}
+          ${details.map(row => `<div><dt>Envío histórico</dt><dd>${escapeHtml(row.title)} · ${scoreText(row.score)} · ${dateText(row.date)}</dd></div>${technicalRow(row)}`).join("")}
+        </dl>
+      </details>
     </section>
   `;
 }

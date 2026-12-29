@@ -432,6 +432,9 @@ export function renderLibraryHeading(state) {
             <span>Biblioteca</span>
           </h2>
           <div class="library-heading-actions">
+            <button type="button" class="library-heading-button" data-action="import-pack" aria-label="Importar pack" title="Importar pack" ${actions.importPack.available ? "" : "disabled"}>
+              ${renderIcon("add", { className: "library-heading-icon" })}
+            </button>
             <button class="library-heading-button library-open-folder-button" type="button" data-action="open-pack-directory" ${openFolder.available ? "" : "disabled"} aria-label="Abrir carpeta de packs" title="${escapeHtml(openFolder.reason || "Abrir carpeta de packs")}" ${!openFolder.available && openFolder.reason ? `aria-describedby="${openFolder.reasonId}" aria-disabled="true"` : ""}>
               ${renderIcon("folder", { className: "library-heading-icon library-open-folder-icon" })}
             </button>

@@ -9,7 +9,7 @@ const STATUS_PRESENTATIONS = Object.freeze({
     className: "week-status--warning",
     signalTone: "warning",
     label: "ACTUALIZACIÓN DISPONIBLE",
-    title: "Practice sigue disponible; Competition requiere actualizar este pack.",
+    title: "Puedes practicar. Actualiza el pack para competir.",
   }),
   active: Object.freeze({
     className: "week-status--ready",
