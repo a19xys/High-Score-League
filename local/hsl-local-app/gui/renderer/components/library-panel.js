@@ -52,7 +52,7 @@ function favoriteFilterActive(state) {
   return state.libraryFavoriteFilter === "favorites" && Boolean(state.data?.session?.hasSession);
 }
 
-function filterPacks(packs, state) {
+export function filterPacks(packs, state) {
   const query = normalizeSearch(state.libraryQuery);
   const favoritesOnly = favoriteFilterActive(state);
 
@@ -67,7 +67,20 @@ function filterPacks(packs, state) {
   });
 }
 
-function groupMetaForPack(pack, sortBy) {
+// Derive labels from the complete library so filtering never renumbers a season.
+function librarySeasons(packs) {
+  const seasons = new Map();
+  for (const { seasonId, seasonName } of packs) {
+    if (seasonId && !seasons.get(seasonId)) seasons.set(seasonId, seasonName);
+  }
+  const unnamed = [...seasons.keys()].filter(id => !seasons.get(id));
+  unnamed.forEach((id, index) => {
+    seasons.set(id, unnamed.length === 1 ? "Temporada sin nombre" : `Temporada sin nombre ${index + 1}`);
+  });
+  return seasons;
+}
+
+function groupMetaForPack(pack, sortBy, seasons) {
   if (sortBy === "year") {
     const year = normalizedYear(pack);
 
@@ -88,7 +101,7 @@ function groupMetaForPack(pack, sortBy) {
 
   return {
     id: pack.seasonId ? `season:${pack.seasonId}` : "unseasoned",
-    title: pack.seasonName || pack.seasonId || "Sin temporada",
+    title: seasons?.get(pack.seasonId) || pack.seasonName || (pack.seasonId ? "Temporada sin nombre" : "Sin temporada"),
   };
 }
 
@@ -96,11 +109,12 @@ function shouldGroupPacks(sortBy) {
   return sortBy === "weeks" || sortBy === "year" || sortBy === "developer";
 }
 
-function groupPacks(packs, sortBy = "weeks") {
+function groupPacks(packs, sortBy = "weeks", allPacks = packs) {
+  const seasons = sortBy === "weeks" ? librarySeasons(allPacks) : null;
   const groups = new Map();
 
   for (const pack of packs) {
-    const { id, title } = groupMetaForPack(pack, sortBy);
+    const { id, title } = groupMetaForPack(pack, sortBy, seasons);
 
     if (!groups.has(id)) {
       groups.set(id, {
@@ -166,13 +180,7 @@ export function renderLibraryFilters(state, packs) {
     return "";
   }
 
-  const seasons = new Map();
-
-  for (const pack of packs) {
-    if (pack.seasonId) {
-      seasons.set(pack.seasonId, pack.seasonName || pack.seasonId);
-    }
-  }
+  const seasons = librarySeasons(packs);
 
   const sortBy = normalizeSortBy(state.librarySortBy);
   const sortDirection = normalizeSortDirection(state.librarySortDirection);
@@ -180,8 +188,8 @@ export function renderLibraryFilters(state, packs) {
   return `
     <div class="library-filter-card" id="library-filter-card">
       <div class="library-search">
-        <span id="library-search-label">Búsqueda general</span>
-        <input type="search" placeholder="Escribe aquí..." data-library-search data-focus-key="library-search" aria-labelledby="library-search-label">
+        <span class="sr-only" id="library-search-label">Buscar juegos</span>
+        <input type="search" placeholder="Buscar juegos…" data-library-search data-focus-key="library-search" aria-labelledby="library-search-label">
       </div>
       <div class="library-filters">
         <div class="library-filter-field">
@@ -194,7 +202,7 @@ export function renderLibraryFilters(state, packs) {
         </div>
       </div>
       <div class="library-sort">
-        <span class="library-filter-heading">ORDENAR</span>
+        <span class="library-filter-heading">Orden</span>
         <div class="library-sort__controls">
           <select data-library-sort-by aria-label="Criterio de orden">
             ${sortOption("weeks", sortBy, "Semanas")}
@@ -205,6 +213,10 @@ export function renderLibraryFilters(state, packs) {
           ${renderSortDirectionButton(sortDirection)}
           ${renderFavoriteFilterButton(state)}
         </div>
+      </div>
+      <div class="library-matches">
+        <output data-match-count aria-live="polite"></output>
+        <button type="button" data-action="clear-library-filters">Limpiar filtros</button>
       </div>
     </div>
   `;
@@ -262,6 +274,9 @@ function structuralPackDescriptor(pack, view) {
     id: String(pack.id || ""),
     instanceKey: String(pack.instanceKey || ""),
     subtitle: subtitleForPack(pack),
+    editorial: pack.subtitle,
+    weekNumber: pack.weekNumber,
+    seasonName: pack.seasonName,
     title: pack.title || "Pack local",
   };
 }
@@ -337,11 +352,12 @@ export function deriveLibraryPacksRenderModel(state) {
 
   const grouped = shouldGroupPacks(sortBy);
   const sourceGroups = grouped
-    ? groupPacks(sorted, sortBy)
+    ? groupPacks(sorted, sortBy, packs)
     : [{ id: "all", packs: sorted, title: null }];
 
   return {
     grouped,
+    seasonHeadings: sortBy === "weeks",
     groups: sourceGroups.map((group) => ({
       id: group.id,
       packs: group.packs,
@@ -366,6 +382,7 @@ export function libraryPacksTopologyKey(model) {
 
   return JSON.stringify({
     grouped: model.grouped,
+    seasonHeadings: model.seasonHeadings,
     groups: model.groups.map((group) => ({
       id: group.id,
       packs: group.structuralPacks,

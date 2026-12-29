@@ -296,8 +296,8 @@ test("every automatic busy overlay entry point uses the common lifecycle", async
     assert.match(block, /runAction\(/, action);
   }
 
-  for (const action of ["import-pack", "remove-known-account"]) {
-    const start = app.indexOf(`if (action === "${action}")`);
+  for (const action of ["import-pack", "remove-known-account", "logout"]) {
+    const start = app.indexOf(action === "import-pack" ? 'if (action === "import-pack")' : 'if (action === "remove-known-account" || action === "logout")');
     const next = app.indexOf('\n    if (action === "', start + 1);
     const block = app.slice(start, next);
     assert.match(block, /activeDialog:/, action);

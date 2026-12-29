@@ -51,10 +51,11 @@ function renderImportPackDialog() {
 function renderForgetAccountDialog(dialog) {
   const titleId = "app-dialog-forget-account-title";
   const descriptionId = "app-dialog-forget-account-description";
+  const logout = dialog.type === "logout";
   const accountLabel = dialog.email ? ` (${dialog.email})` : "";
   const buttons = [
     { action: "close-dialog", autofocus: true, label: "Cancelar", variant: "secondary" },
-    { action: "confirm-forget-account", label: "Olvidar cuenta", variant: "primary" },
+    { action: logout ? "confirm-logout" : "confirm-forget-account", label: logout ? "Cerrar sesión" : "Olvidar cuenta", variant: "primary" },
   ];
 
   return `
@@ -62,8 +63,8 @@ function renderForgetAccountDialog(dialog) {
       <section class="app-dialog app-dialog--forget-account" role="dialog" aria-modal="true" aria-labelledby="${titleId}" aria-describedby="${descriptionId}" data-dialog>
         <div class="app-dialog__header">
           <p class="eyebrow">Cuenta recordada</p>
-          <h2 id="${titleId}">¿Olvidar esta cuenta?</h2>
-          <p id="${descriptionId}">Se quitará la cuenta${escapeHtml(accountLabel)} y su sesión guardada de este dispositivo. Las puntuaciones y colas locales se conservarán.</p>
+          <h2 id="${titleId}">${logout ? "¿Cerrar sesión?" : "¿Olvidar esta cuenta?"}</h2>
+          <p id="${descriptionId}">Se quitará la cuenta${escapeHtml(accountLabel)} y su sesión guardada de este dispositivo. ${logout ? "Volverás al launcher sin sesión." : dialog.wasActive ? "Si hay otra sesión disponible, se activará automáticamente." : ""} Se conservarán tus puntuaciones y partidas pendientes.</p>
         </div>
         <div class="app-dialog__actions app-dialog__actions--forget-account">
           ${buttons.map(renderDialogButton).join("")}
@@ -219,7 +220,7 @@ function renderPackDeepLinkDialog(dialog) {
   } else if (dialog.status === "current-unverified") {
     eyebrow = "Verificar pack";
     title = "Verifica este pack";
-    description = "Descarga y compara el artifact oficial para habilitar Competition.";
+    description = "Verifica los archivos del juego para poder competir.";
     buttons = [
       { action: "cancel-pack-deeplink", autofocus: true, label: "Cancelar", variant: "secondary" },
       { action: "accept-pack-deeplink", label: "Verificar / Actualizar", variant: "primary" },
@@ -227,7 +228,7 @@ function renderPackDeepLinkDialog(dialog) {
   } else if (dialog.status === "revision-conflict") {
     eyebrow = "Biblioteca";
     title = "Conflicto de revisiones";
-    description = "Hay copias en conflicto, un recibo incompatible o una actualización pendiente. Conserva los archivos y revisa la biblioteca.";
+    description = "Hay varias copias, una instalación sin verificar o una actualización pendiente. Conserva los archivos y revisa la biblioteca.";
     buttons = [{ action: "cancel-pack-deeplink", autofocus: true, label: "Aceptar", variant: "primary" }];
   } else if (dialog.status === "target-not-current") {
     eyebrow = "Actualización disponible";
@@ -318,7 +319,7 @@ export function renderAppDialog(state) {
     return renderWindowsUpdateErrorDialog();
   }
 
-  if (state?.activeDialog?.type === "forget-account") {
+  if (["forget-account", "logout"].includes(state?.activeDialog?.type)) {
     return renderForgetAccountDialog(state.activeDialog);
   }
 

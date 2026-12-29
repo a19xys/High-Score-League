@@ -139,7 +139,7 @@ function renderHslFallbackHero() {
   `;
 }
 
-function renderBrandedEmptyPanel({ ariaLabel, body, title }) {
+function renderBrandedEmptyPanel({ ariaLabel, body, title, session }) {
   return `
     <section class="game-panel game-detail-card launcher-fallback" aria-label="${escapeHtml(ariaLabel)}">
       ${renderHslFallbackHero()}
@@ -147,19 +147,21 @@ function renderBrandedEmptyPanel({ ariaLabel, body, title }) {
         <div class="launcher-fallback__copy">
           <h2>${escapeHtml(title)}</h2>
           <p class="ready-copy">${escapeHtml(body)}</p>
+          ${session?.hasSession ? '<button type="button" class="tool-button" data-action="show-all-scores">Mis puntuaciones</button>' : ""}
         </div>
       </div>
     </section>
   `;
 }
 
-function renderUnavailableLibraryPanel(directory) {
+function renderUnavailableLibraryPanel(directory, session) {
   const inaccessible = directory?.reason === "inaccessible";
   const body = inaccessible
     ? "No se puede acceder a tu biblioteca de packs. Conecta de nuevo la unidad o cambia la ubicación desde Biblioteca."
     : "No se encuentra tu biblioteca de packs. Conecta de nuevo la unidad o cambia la ubicación desde Biblioteca.";
 
   return renderBrandedEmptyPanel({
+    session,
     ariaLabel: "Biblioteca de packs no disponible",
     body,
     title: "Biblioteca no disponible",
@@ -292,7 +294,6 @@ export function renderGameIdentityRegion(state) {
     </div>
     ${description ? `<p class="ready-copy">${escapeHtml(description)}</p>` : ""}
     ${renderPackMetadata(game)}
-    ${renderGameNotice(state)}
   `;
 }
 
@@ -310,7 +311,7 @@ export function renderGameActionsRegion(state) {
 }
 
 export function renderGameActivityRegion(state) {
-  return renderActivitySummaryCard(state);
+  return renderGameNotice(state) + renderActivitySummaryCard(state);
 }
 
 export function renderGamePanel(state) {
@@ -336,11 +337,12 @@ export function renderGamePanel(state) {
   const fallbackReason = shouldRenderLibraryBrandFallback(state);
 
   if (fallbackReason === "unavailable") {
-    return renderUnavailableLibraryPanel(directory);
+    return renderUnavailableLibraryPanel(directory, data.session);
   }
 
   if (fallbackReason === "unconfigured") {
     return renderBrandedEmptyPanel({
+      session: data.session,
       ariaLabel: "Biblioteca de packs sin configurar",
       body: "Escoge una carpeta para empezar a añadir y jugar tus packs.",
       title: "Configura tu biblioteca",
@@ -349,6 +351,7 @@ export function renderGamePanel(state) {
 
   if (fallbackReason === "empty") {
     return renderBrandedEmptyPanel({
+      session: data.session,
       ariaLabel: "Biblioteca de packs vacía",
       body: "No hay packs en esta ubicación. Importa un pack o cambia la ubicación de la biblioteca.",
       title: "Tu biblioteca está vacía",
@@ -357,6 +360,7 @@ export function renderGamePanel(state) {
 
   if (fallbackReason === "no-selection") {
     return renderBrandedEmptyPanel({
+      session: data.session,
       ariaLabel: "Biblioteca sin pack seleccionado",
       body: "Selecciona un pack para ver sus detalles.",
       title: "Elige un juego de tu biblioteca",

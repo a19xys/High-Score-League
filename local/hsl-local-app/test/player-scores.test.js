@@ -91,12 +91,14 @@ test("records use only valid server submissions, including equal scores, and rec
   ], "0-4/5"));
   const state = { playerScores, data: { session, game, queue } };
   const { scoreSummary } = await model();
+  playerScores.context = (await model()).scoreContext(state);
   const current = scoreSummary(state);
   assert.equal(current.best.score, 5100);
   assert.equal(current.latest.score, 300);
   assert.equal(current.rows.length, 5);
   assert.equal(current.pending, 1);
-  assert.equal(current.attention, 1);
+  assert.equal(current.attention, 0);
+  assert.equal(current.rows.filter(row => row.kind === "invalid").length, 1);
   assert.deepEqual(current.top.map(row => row.score), [5100, 5100, 300]);
   const all = scoreSummary(state, true);
   assert.equal(all.best, null);
@@ -128,6 +130,7 @@ test("archived events remain read-only, scoped by account, and a previous pack c
   const archives = await readArchivedQueues(config, session, packs);
   const { scoreSummary } = await model();
   const state = { data: { game, session }, archivedScores: { owner, archives } };
+  state.archivedScores.context = (await model()).scoreContext(state);
   assert.equal(scoreSummary(state, true).attention, 1);
   assert.equal(scoreSummary(state, true).rows[0].title, game.displayName);
   assert.equal(scoreSummary(state).rows.length, 0);
@@ -166,16 +169,17 @@ test("no cross-account responses, no polling on unrelated renders, refresh on re
 });
 
 test("the detail has one prioritized, actionable notice and no list for absent secondary actions", async () => {
-  const { renderGameActionsRegion, renderGameIdentityRegion } = await import("../gui/renderer/components/game-panel.js");
+  const { renderGameActionsRegion, renderGameIdentityRegion, renderGameActivityRegion } = await import("../gui/renderer/components/game-panel.js");
   const data = { game: { ...game, manual: { available: false } }, session, readiness: { canPractice: true },
     competitionAccess: { canPlayCompetition: false, reason: "week-closed" } };
   assert.doesNotMatch(renderGameActionsRegion({ data }), /action-block-reasons/);
-  const html = renderGameIdentityRegion({ data });
+  assert.doesNotMatch(renderGameIdentityRegion({ data }), /state-notice/);
+  const html = renderGameActivityRegion({ data });
   assert.match(html, /state-notice--info/);
-  assert.doesNotMatch(html, /manual|ranking/i);
+  assert.doesNotMatch(html.split("</section>")[0], /manual|ranking/i);
   data.game.errorCode = "unsupported_pack_version";
-  const blocked = renderGameIdentityRegion({ data });
-  assert.equal((blocked.match(/role="status"/g) || []).length, 1);
+  const blocked = renderGameActivityRegion({ data });
+  assert.equal((blocked.match(/class="state-notice /g) || []).length, 1);
   assert.match(blocked, /Actualiza este juego/);
   assert.doesNotMatch(blocked, /formato 2|contract|ha terminado/i);
 });
@@ -187,6 +191,7 @@ test("top scores are per competition and show only the available places, even fo
     { id: "q", weekId: "earlier", gameId: "invaders", title: game.displayName, valid: true, score: 50000, date: second.submitted_at },
   ];
   const state = { playerScores: { owner, status: "ready", rows }, data: { session, game } };
+  state.playerScores.context = (await model()).scoreContext(state);
   const current = renderActivityDrawer(state);
   assert.match(current, /Récord personal[\s\S]*<strong>0<\/strong>/);
   assert.doesNotMatch(current, /2\.ª mejor|3\.ª mejor|50\.000/);

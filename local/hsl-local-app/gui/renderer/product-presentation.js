@@ -157,7 +157,9 @@ export function deriveSessionPresentation(session = {}, accounts = {}, operation
 export function deriveRememberedAccountPresentation(account = {}) {
   account = account || {};
   if (account.requiresLogin) {
-    return presentation("account", "requires-login", "blocked", "Requiere iniciar sesión", account.requiresLoginMessage || "Esta cuenta necesita autenticarse de nuevo.");
+    const expired = ["expired", "revoked"].includes(account.sessionStatus);
+    return presentation("account", "requires-login", "blocked", expired ? "Sesión caducada" : "Requiere iniciar sesión",
+      account.requiresLoginMessage || "Inicia sesión de nuevo para usar esta cuenta.");
   }
   if (account.hasLocalSession === true
     && account.shouldRetry !== false

@@ -30,6 +30,7 @@ function assetForLibrary(asset) {
 }
 
 function humanizeIdentifier(value) {
+  if (/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(value) || /[\\/]/.test(value)) return null;
   const cleaned = String(value || "")
     .replace(/\.(json|zip)$/i, "")
     .replace(/(?:^|[-_])(?:dev|development|pack|local|deprecated|legacy)(?=$|[-_])/gi, "-")
@@ -58,8 +59,6 @@ function getPackTitle(pack) {
   return pack?.metadata?.title ||
     humanizeIdentifier(pack?.title) ||
     humanizeIdentifier(pack?.gameId) ||
-    humanizeIdentifier(pack?.packId) ||
-    humanizeIdentifier(pack?.rom) ||
     "Pack local";
 }
 
@@ -135,7 +134,7 @@ function buildLibraryPackItem(directory, packDir, packResult) {
     shortDescription: pack.metadata?.shortDescription || null,
     status,
     subtitle: getPackSubtitle(pack),
-    title: packResult.code ? path.basename(packDir) : getPackTitle(pack),
+    title: packResult.code ? pack.metadata?.title || "Juego sin identificar" : getPackTitle(pack),
     warnings,
     weekId: pack.weekId || null,
     weekNumber: pack.weekNumber || null,
@@ -341,7 +340,7 @@ async function scanDirectory(directoryState, options = {}) {
         rom: null,
         status: "error",
         subtitle: null,
-        title: entry.name,
+        title: "Juego sin identificar",
         warnings: [],
         weekId: null,
       });

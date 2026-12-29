@@ -28,7 +28,7 @@ test("hero icons use square source boxes and structural glyph centering", async 
   assert.match(styles, /:is\(\.theme-button--icon, \.icon-button\) > \.button-icon\.ui-icon\s*\{[^}]*width: var\(--circular-control-icon-size\)[^}]*height: var\(--circular-control-icon-size\)/);
   assert.doesNotMatch(styles, /\.ui-icon--close\s*\{[^}]*--icon-glyph-scale/);
   assert.match(styles, /\.game-hero-indicator__icon\.ui-icon\s*\{[^}]*width: 19px[^}]*height: 19px[^}]*flex: 0 0 19px/);
-  assert.match(styles, /\.game-hero-indicator--favorite \.game-hero-indicator__icon\.ui-icon\s*\{[^}]*--hero-indicator-icon-size: 20px[^}]*--icon-optical-y: -0\.1px/);
+  assert.match(styles, /\.game-hero-indicator--favorite \.game-hero-indicator__icon\.ui-icon\s*\{[^}]*--icon-optical-y: -0\.03em/);
   assert.doesNotMatch(styles, /\.game-hero-indicator--favorite \.game-hero-indicator__icon\.ui-icon\s*\{[^}]*--icon-optical-x/);
   assert.doesNotMatch(styles, /\.favorite-slot[^}]*--icon-optical-|\.favorite-slot[^}]*--icon-glyph-scale/);
 });

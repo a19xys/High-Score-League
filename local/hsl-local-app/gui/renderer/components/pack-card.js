@@ -25,7 +25,7 @@ export function subtitleForPack(pack) {
   const season = pack.seasonName || null;
   const week = pack.weekNumber ? `Semana ${pack.weekNumber}` : null;
 
-  return pack.subtitle || [season, week].filter(Boolean).join(" · ") || "Pack local";
+  return [season, week].filter(Boolean).join(" · ") || pack.subtitle || "Pack local";
 }
 
 export function visualAsset(pack, view) {
@@ -69,8 +69,9 @@ function renderPackVisual(pack, view) {
 function renderFavorite(pack, disabled, hasSession) {
   const favorite = Boolean(pack.favorite);
   const blocked = !hasSession || pack.favoriteDisabled || pack.duplicatePackId;
-  const label = blocked
+  const label = !hasSession
     ? "Inicia sesión para marcar favoritos"
+    : blocked ? "Favorito no disponible para este juego"
     : favorite ? "Quitar de favoritos" : "Marcar como favorito";
 
   return `
@@ -118,16 +119,19 @@ export function renderPackCard(pack, state, view = "covers") {
   const busyBlocksLibrarySelection = state.busy && !state.libraryActivationInProgress;
   const unavailable = busyBlocksLibrarySelection || pack.status === "missing";
   const busyAttribute = pending ? `aria-busy="true" ` : "";
-  const selectableAttributes = active
-    ? `${busyAttribute}tabindex="-1"`
-    : unavailable
-      ? `${busyAttribute}aria-disabled="true"`
-      : `${busyAttribute}data-action="use-library-pack" data-pack-id="${escapeHtml(pack.id)}" tabindex="0" role="button"`;
+  const selectable = !active && !unavailable;
   const cardClass = `pack-card pack-card--${view}${active ? " pack-card--active" : ""}${pending ? " pack-card--pending" : ""}`;
   const subtitle = subtitleForPack(pack);
+  const week = pack.weekNumber ? `Semana ${pack.weekNumber}` : null;
+  const compact = week && state.librarySortBy === "weeks" && pack.seasonName;
+  const editorial = pack.subtitle && ![subtitle, week, pack.seasonName].includes(pack.subtitle) ? pack.subtitle : "";
+  const context = [pack.title || "Pack local", subtitle, editorial].filter(Boolean).join(" · ");
+  const status = deriveLibraryPackStatus(pack);
 
   return `
-    <article class="${cardClass}" data-instance-key="${escapeHtml(pack.instanceKey || "")}" data-library-pack-id="${escapeHtml(pack.id || "")}" data-selected="${active ? "true" : "false"}" aria-current="${active ? "true" : "false"}" title="${escapeHtml(`${pack.title || "Pack local"} · ${subtitle}`)}" ${selectableAttributes}>
+    <article class="${cardClass}" data-instance-key="${escapeHtml(pack.instanceKey || "")}" data-library-pack-id="${escapeHtml(pack.id || "")}" data-selected="${active ? "true" : "false"}" aria-current="${active ? "true" : "false"}" data-context="${escapeHtml(context)}" title="${escapeHtml(context + " · " + status.title)}" ${busyAttribute}${active ? 'tabindex="-1"' : ""}>
+      <button type="button" class="pack-card__select" aria-label="${escapeHtml(context + " · " + status.label)}"
+        ${selectable ? `data-action="use-library-pack" data-pack-id="${escapeHtml(pack.id)}"` : "disabled"}></button>
       ${renderFavorite(pack, state.busy, Boolean(state.data?.session?.hasSession))}
       ${renderBadges(pack, view)}
       ${renderPackVisual(pack, view)}
@@ -136,7 +140,9 @@ export function renderPackCard(pack, state, view = "covers") {
           <h3>${escapeHtml(pack.title || "Pack local")}</h3>
           <p class="pack-card__subtitle">
             ${renderIcon("calendar", { className: "status-icon pack-card__subtitle-icon text-companion-icon" })}
-            <span class="pack-card__subtitle-text">${escapeHtml(subtitle)}</span>
+            <span class="pack-card__subtitle-text">${escapeHtml(compact ? week : subtitle)}</span>
+            ${!compact && week && pack.seasonName && view !== "icons"
+              ? `<span class="pack-card__measure" aria-hidden="true" data-week="${escapeHtml(week)}">${escapeHtml(subtitle)}</span>` : ""}
           </p>
           ${renderMetadata(pack, view)}
         </div>

@@ -1,3 +1,4 @@
+import { renderScoreDiagnostics } from "./score-diagnostics.js";
 import { escapeHtml } from "./html.js";
 import { renderIcon } from "./icon.js";
 import { deriveRemoteAvailability } from "../remote-availability.js";
@@ -217,6 +218,7 @@ export function renderDevTools(state) {
           </div>
         </dl>
       </details>
+      ${renderScoreDiagnostics(state)}
     </section>
   `;
 }

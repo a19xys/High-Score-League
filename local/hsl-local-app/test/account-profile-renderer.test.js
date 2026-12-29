@@ -49,6 +49,7 @@ test("cero cuentas renderiza solo el formulario y una cuenta recordada conserva 
 
   const normalHtml = renderAccountControl({
     ...base,
+    authFormOpen: false,
     data: {
       ...base.data,
       accounts: { knownAccounts: [{ email: "old@example.test", initials: "OE", requiresLogin: true, userId: "old" }] },
@@ -93,12 +94,12 @@ test("cuenta usa una sola superficie visual y conserva dos botones semanticos", 
   });
   assert.match(html, /class="account-row__surface"/);
   assert.match(html, /<button class="account-row__button"[^>]*data-action="switch-account"/);
-  assert.match(html, /<button class="account-forget-button"[^>]*data-action="remove-known-account"/);
+  assert.match(html, /<button class="account-options-button"[^>]*data-action="account-options"/);
   assert.match(styles, /\.account-row__button:hover,[\s\S]*?background: transparent/);
   assert.match(styles, /\.account-row:not\(\.account-row--active\) \.account-row__surface:hover\s*\{[\s\S]*?background:/);
   assert.match(styles, /\.account-row__surface:focus-within\s*\{[\s\S]*?outline:/);
   assert.match(styles, /\.account-row--active \.account-row__email\s*\{\s*color: var\(--circuit\)/);
-  assert.match(styles, /\.account-forget-button:hover,[\s\S]*?background:/);
+  assert.match(styles, /\.account-options-button:hover,[\s\S]*?background:/);
 });
 
 test("la imagen ocupa el avatar circular con cover", async () => {

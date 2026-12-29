@@ -303,7 +303,14 @@ test("incremental selection preserves card identity and synchronizes accessibili
   ]);
   const attributes = (entries = {}) => new Map(Object.entries(entries));
   const fakeCard = (instanceKey) => {
-    const cardAttributes = attributes({ "aria-current": "false", "data-action": "use-library-pack", "data-pack-id": instanceKey.replace("instance", "pack"), role: "button", tabindex: "0" });
+    const cardAttributes = attributes({ "aria-current": "false" });
+    const selection = attributes();
+    const select = {
+      disabled: false,
+      getAttribute: name => selection.get(name) ?? null,
+      removeAttribute: name => selection.delete(name),
+      setAttribute: (name, value) => selection.set(name, value),
+    };
     const classes = new Set(["pack-card"]);
     const favoriteAttributes = attributes({ "aria-pressed": "false", title: "Marcar como favorito" });
     const favoriteClasses = new Set(["favorite-slot"]);
@@ -331,7 +338,9 @@ test("incremental selection preserves card identity and synchronizes accessibili
       },
       dataset: { instanceKey, selected: "false" },
       getAttribute: (name) => cardAttributes.get(name) ?? null,
-      querySelector: (selector) => selector === '[data-action="toggle-library-favorite"]' ? favorite : null,
+      select,
+      querySelector: (selector) => selector === ".pack-card__select" ? select :
+        selector === '[data-action="toggle-library-favorite"]' ? favorite : null,
       removeAttribute: (name) => cardAttributes.delete(name),
       setAttribute: (name, value) => cardAttributes.set(name, String(value)),
       favorite,
@@ -359,12 +368,12 @@ test("incremental selection preserves card identity and synchronizes accessibili
   });
   assert.equal(activeCard.dataset.selected, "true");
   assert.equal(activeCard.getAttribute("aria-current"), "true");
-  assert.equal(activeCard.getAttribute("data-action"), null);
+  assert.equal(activeCard.select.getAttribute("data-action"), null);
   assert.equal(activeCard.getAttribute("role"), null);
-  assert.equal(activeCard.getAttribute("tabindex"), "-1");
+  assert.equal(activeCard.select.disabled, true);
   assert.equal(pendingCard.classList.contains("pack-card--pending"), true);
   assert.equal(pendingCard.getAttribute("aria-busy"), "true");
-  assert.equal(pendingCard.getAttribute("data-action"), "use-library-pack");
+  assert.equal(pendingCard.select.getAttribute("data-action"), "use-library-pack");
   assert.equal(activeCard.favorite.disabled, true);
   assert.equal(pendingCard.favorite.disabled, true);
 
@@ -376,13 +385,13 @@ test("incremental selection preserves card identity and synchronizes accessibili
   assert.equal(cards[1], pendingCard);
   assert.equal(activeCard.dataset.selected, "false");
   assert.equal(activeCard.getAttribute("aria-current"), "false");
-  assert.equal(activeCard.getAttribute("data-action"), "use-library-pack");
-  assert.equal(activeCard.getAttribute("role"), "button");
-  assert.equal(activeCard.getAttribute("tabindex"), "0");
+  assert.equal(activeCard.select.getAttribute("data-action"), "use-library-pack");
+  assert.equal(activeCard.getAttribute("role"), null);
+  assert.equal(activeCard.select.disabled, false);
   assert.equal(pendingCard.dataset.selected, "true");
-  assert.equal(pendingCard.getAttribute("data-action"), null);
+  assert.equal(pendingCard.select.getAttribute("data-action"), null);
   assert.equal(pendingCard.getAttribute("role"), null);
-  assert.equal(pendingCard.getAttribute("tabindex"), "-1");
+  assert.equal(pendingCard.select.disabled, true);
   assert.equal(pendingCard.getAttribute("aria-busy"), null);
   assert.equal(activeCard.favorite.disabled, false);
   assert.equal(pendingCard.favorite.disabled, false);

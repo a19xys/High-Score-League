@@ -37,8 +37,9 @@ function syncLibraryPackFavorite(card, pack, state, interaction) {
   if (!favorite) return;
   const active = Boolean(pack.favorite);
   const blocked = !state.data?.session?.hasSession || pack.favoriteDisabled || pack.duplicatePackId;
-  const label = blocked
+  const label = !state.data?.session?.hasSession
     ? "Inicia sesión para marcar favoritos"
+    : blocked ? "Favorito no disponible para este juego"
     : active ? "Quitar de favoritos" : "Marcar como favorito";
   favorite.disabled = interaction.favoriteDisabled;
   favorite.classList.toggle("favorite-slot--active", active);
@@ -85,23 +86,20 @@ export function syncLibraryPackCardState(card, pack, state) {
   card.setAttribute("aria-current", interaction.active ? "true" : "false");
   setOptionalAttribute(card, "aria-busy", interaction.pending ? "true" : null);
 
-  if (interaction.active) {
-    for (const attribute of ["aria-disabled", "data-action", "data-pack-id", "role"]) {
-      card.removeAttribute(attribute);
-    }
-    card.setAttribute("tabindex", "-1");
-  } else if (interaction.unavailable) {
-    card.removeAttribute("data-action");
-    card.removeAttribute("data-pack-id");
-    card.removeAttribute("role");
-    card.removeAttribute("tabindex");
-    card.setAttribute("aria-disabled", "true");
-  } else {
-    card.removeAttribute("aria-disabled");
-    card.setAttribute("data-action", "use-library-pack");
-    card.setAttribute("data-pack-id", String(pack.id || ""));
-    card.setAttribute("role", "button");
-    card.setAttribute("tabindex", "0");
+  const select = card.querySelector(".pack-card__select");
+  if (select) {
+    const status = deriveLibraryPackStatus(pack);
+    const enabled = !interaction.active && !interaction.unavailable;
+    const wasFocused = card.ownerDocument?.activeElement === select;
+    select.disabled = !enabled;
+    if (interaction.active) {
+      card.setAttribute("tabindex", "-1");
+      if (wasFocused) card.focus({ preventScroll: true });
+    } else card.removeAttribute("tabindex");
+    setOptionalAttribute(select, "data-action", enabled ? "use-library-pack" : null);
+    setOptionalAttribute(select, "data-pack-id", enabled ? String(pack.id || "") : null);
+    select.setAttribute("aria-label", card.dataset.context + " · " + status.label);
+    card.title = card.dataset.context + " · " + status.title;
   }
 
   syncLibraryPackFavorite(card, pack, state, interaction);

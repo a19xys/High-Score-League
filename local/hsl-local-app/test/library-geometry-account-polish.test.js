@@ -158,14 +158,14 @@ test("library heading and controls form a compact sequence without an empty spac
   assert.doesNotMatch(finalPanelRule, /justify-content:\s*space-between|min-height:\s*[1-9][0-9]{2}px/);
 });
 
-test("forget-account uses the shared rounded blue interaction without layout shifts", async () => {
+test("account-options uses the shared rounded blue interaction without layout shifts", async () => {
   const [styles, tokens, header] = await Promise.all([
     fsp.readFile(path.join(rendererRoot, "styles", "app.css"), "utf8"),
     fsp.readFile(path.join(rendererRoot, "styles", "tokens.css"), "utf8"),
     fsp.readFile(path.join(rendererRoot, "components", "header.js"), "utf8"),
   ]);
-  const normal = styles.match(/\.account-forget-button\s*\{([^}]*)\}/)?.[1] || "";
-  const interaction = styles.match(/\.account-forget-button:hover,\s*\n\.account-forget-button:focus-visible\s*\{([^}]*)\}/)?.[1] || "";
+  const normal = styles.match(/\.account-options-button\s*\{([^}]*)\}/)?.[1] || "";
+  const interaction = styles.match(/\.account-options-button:hover,\s*\n\.account-options-button:focus-visible\s*\{([^}]*)\}/)?.[1] || "";
 
   assert.match(normal, /width: 30px/);
   assert.match(normal, /height: 30px/);
@@ -173,11 +173,11 @@ test("forget-account uses the shared rounded blue interaction without layout shi
   assert.match(interaction, /var\(--circuit\)/);
   assert.match(interaction, /var\(--surface-muted\)/);
   assert.doesNotMatch(interaction, /--error|#[a-f\d]{3,8}|width:|height:/i);
-  assert.match(styles, /\.account-forget-button:focus-visible\s*\{[\s\S]*?outline: 2px solid color-mix\(in srgb, var\(--circuit\)/);
-  assert.match(styles, /\.account-forget-button \.ui-icon\s*\{[\s\S]*?color: currentColor/);
+  assert.match(styles, /\.account-options-button:focus-visible\s*\{[\s\S]*?outline: 2px solid color-mix\(in srgb, var\(--circuit\)/);
+  assert.match(styles, /\.account-options-button span\s*\{[^}]*color: inherit/);
   assert.match(tokens, /--control-radius: 8px/);
   assert.equal((tokens.match(/--circuit:/g) || []).length, 2);
-  assert.match(header, /title="Olvidar cuenta" aria-label="Olvidar cuenta"/);
+  assert.match(header, /aria-label="Opciones de [^"]+" aria-expanded="[^"]+" title="Opciones de cuenta"/);
   assert.match(header, /type="button" data-action="remove-known-account"/);
 });
 
@@ -196,10 +196,10 @@ test("forget-account keeps an accessible confirmation and a cancel-first focus p
 
   assert.match(html, /role="dialog" aria-modal="true"/);
   assert.match(html, /¿Olvidar esta cuenta\?/);
-  assert.match(html, /Las puntuaciones y colas locales se conservarán/);
+  assert.match(html, /Se conservarán tus puntuaciones y partidas pendientes/);
   assert.match(html, /data-action="close-dialog" data-dialog-initial-focus/);
   assert.match(html, /data-action="confirm-forget-account"/);
-  assert.match(app, /action === "remove-known-account"[\s\S]*activeDialog: \{[\s\S]*type: "forget-account"[\s\S]*userId/);
+  assert.match(app, /action === "remove-known-account"[\s\S]*activeDialog: \{[\s\S]*type: [^\n]*"forget-account"[\s\S]*userId/);
   assert.match(app, /action === "confirm-forget-account"[\s\S]*window\.hslLauncher\.removeKnownAccount\(userId\)/);
   assert.match(app, /current\.accountMenuOpen[\s\S]*!target\.closest\("\[data-dialog\]"\)[\s\S]*!target\.closest\("\[data-account-menu\]"\)/);
   assert.match(app, /closing[\s\S]*resolveInteractionIdentity\(dialogReturnFocusIdentity\)[\s\S]*target\?\.focus\(\{ preventScroll: true \}\)/);

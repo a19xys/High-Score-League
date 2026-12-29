@@ -88,7 +88,7 @@ test("light account rows keep distinct idle, hover and active surfaces", async (
   assert.match(lightHover, /var\(--circuit\) 12%/);
   assert.notEqual(lightHover, lightActive);
   assert.doesNotMatch(`${lightIdle}\n${lightActive}\n${lightHover}`, /!important/);
-  assert.match(styles, /\.account-forget-button:hover,[\s\S]*?background: color-mix\(in srgb, var\(--circuit\) 14%, var\(--surface-muted\)\)/);
+  assert.match(styles, /\.account-options-button:hover,[\s\S]*?background: color-mix\(in srgb, var\(--circuit\) 14%, var\(--surface-muted\)\)/);
 });
 
 test("connection inherits chip tone through a smaller beacon while pack signals stay canonical", async () => {

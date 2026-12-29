@@ -21,6 +21,7 @@ import {
 import { markIconLoaded, markIconMissing, renderIcon } from "./components/icon.js";
 import {
   deriveLibraryPacksRenderModel,
+  filterPacks,
   libraryPacksTopologyKey,
   renderLibraryControls,
   renderLibraryHeading,
@@ -29,7 +30,7 @@ import {
 } from "./components/library-panel.js";
 import { renderLogPanel } from "./components/log-panel.js";
 import { escapeHtml } from "./components/html.js";
-import { createScoreReader } from "./player-scores.js";
+import { createArchiveReader, createScoreReader, scoreContext, scoreSummary } from "./player-scores.js";
 import { renderActivityDrawer } from "./components/queue-panel.js";
 import { getLibraryCapabilities } from "./library-capabilities.js";
 import { deriveRemoteAvailability } from "./remote-availability.js";
@@ -116,17 +117,7 @@ const store = createStore({
 
 const refreshScores = createScoreReader(store, () => window.hslLauncher.getPlayerScores());
 
-async function loadArchivedScores() {
-  const { data, archivedScores } = store.getState();
-  const owner = data?.session?.userId;
-  if (!owner || archivedScores?.owner === owner && archivedScores.status !== "error") return;
-  const loading = { owner, status: "loading" };
-  store.setState({ archivedScores: loading });
-  const result = await window.hslLauncher.getArchivedScores?.().catch(() => null);
-  if (store.getState().archivedScores !== loading) return;
-  store.setState({ archivedScores: result?.owner === owner
-    ? { ...result, status: "ready" } : { owner, status: "error" } });
-}
+const loadArchivedScores = createArchiveReader(store, () => window.hslLauncher.getArchivedScores());
 
 let accountMenuPointerStartedInside = false;
 let libraryPreferencesPersistTimer = null;
@@ -315,7 +306,7 @@ function detectedLibraryLocationDialogPatch(response, previousDialog) {
       activeDialog: {
         ...previousDialog,
         classification: directory.classification || directory.reason || previousDialog.classification || "inaccessible",
-        feedback: response?.summary || "La Biblioteca recordada sigue sin estar disponible.",
+        feedback: "La Biblioteca recordada sigue sin estar disponible.",
       },
     };
   }
@@ -353,7 +344,7 @@ function elementInteractionIdentity(element) {
     const value = element.getAttribute?.(attribute);
     if (!value) continue;
     const attributes = { [attribute]: value };
-    for (const qualifier of ["data-user-id", "data-pack-id", "data-favorite-key", "data-view", "data-filter"]) {
+    for (const qualifier of ["data-user-id", "data-pack-id", "data-pack-key", "data-favorite-key", "data-view", "data-filter"]) {
       const qualifierValue = element.getAttribute(qualifier);
       if (qualifierValue) attributes[qualifier] = qualifierValue;
     }
@@ -404,7 +395,7 @@ function restoreRegionInteraction(region, interaction) {
     .find((element) => attributes.every(([attribute, value]) => element.getAttribute(attribute) === value));
   if (!candidate || candidate.disabled) return;
 
-  if (interaction.focus.value !== null && "value" in candidate) {
+  if (interaction.focus.value !== null && "value" in candidate && !candidate.closest("[data-auth-form]")) {
     candidate.value = interaction.focus.value;
   }
   candidate.focus({ preventScroll: true });
@@ -438,11 +429,58 @@ function syncThemeControlRegion(region, html) {
   return true;
 }
 
+// Keep identities out of player markup. Restore the first visible entry only
+// when the replacement belongs to exactly the same view and account.
+function preserveReadingPosition(region) {
+  const scroller = region.querySelector(".drawer-body");
+  if (!scroller?.scrollTop || lastRenderedState?.activeOverlay !== "activity") return null;
+  const before = lastRenderedState;
+  const after = store.getState();
+  if (after.activeOverlay !== "activity" || before.allScores !== after.allScores ||
+      before.scoreIssues !== after.scoreIssues || scoreContext(before) !== scoreContext(after) ||
+      before.data?.game?.weekId !== after.data?.game?.weekId ||
+      before.data?.game?.packId !== after.data?.game?.packId) return null;
+  const top = scroller.getBoundingClientRect().top;
+  const list = [...region.querySelectorAll(".score-row")];
+  const index = list.findIndex(el => el.getBoundingClientRect().bottom > top);
+  if (index < 0 || list[index].getBoundingClientRect().top > top + 16) return null;
+  const offset = list[index].getBoundingClientRect().top - top;
+  const entries = state => scoreSummary(state, state.allScores || !state.data?.game).rows
+    .filter(row => !state.scoreIssues || row.kind === "attention");
+  const anchor = entries(before)[index];
+  if (!anchor) return null;
+  const next = entries(after).findIndex(row => row.weekId === anchor.weekId && (
+    (anchor.id && row.id === anchor.id) ||
+    (anchor.local?.duplicateKey && row.local?.duplicateKey === anchor.local.duplicateKey) ||
+    (anchor.local?.filename && row.local?.packKey === anchor.local.packKey && row.local?.filename === anchor.local.filename)
+  ));
+  return () => {
+    const current = region.querySelector(".drawer-body");
+    const target = region.querySelectorAll(".score-row")[next];
+    if (target) current.scrollTop += target.getBoundingClientRect().top - current.getBoundingClientRect().top - offset;
+  };
+}
+
 function writeRegion(region, html, name) {
   if (name === "header-theme" && syncThemeControlRegion(region, html)) return;
+  const restoreReading = name === "overlay" && preserveReadingPosition(region);
+  const expanded = [...region.querySelectorAll("details[open][data-preserve-open]")].map(el => el.dataset.preserveOpen);
   const interaction = captureRegionInteraction(region);
+  const favoriteIndex = name === "library-packs"
+    ? [...region.querySelectorAll(".favorite-slot:enabled")].indexOf(document.activeElement) : -1;
   region.innerHTML = html;
+  for (const el of region.querySelectorAll("details[data-preserve-open]")) el.open = expanded.includes(el.dataset.preserveOpen);
   restoreRegionInteraction(region, interaction);
+  if (restoreReading) restoreReading();
+  if (name === "overlay" && interaction.focus && document.activeElement === document.body) {
+    region.querySelector('[data-action="refresh-scores"], [data-overlay-initial-focus]')?.focus({ preventScroll: true });
+  }
+  if (name === "library-packs" || name === "library-panel") observeLibrarySubtitles(region);
+  if (favoriteIndex >= 0 && document.activeElement === document.body) {
+    const stars = region.querySelectorAll(".favorite-slot:enabled");
+    (stars[Math.min(favoriteIndex, stars.length - 1)] ||
+      root.querySelector(".library-favorite-filter-button:enabled, .library-filter-toggle"))?.focus();
+  }
 }
 
 const regionRenderer = createRegionRenderer({
@@ -736,7 +774,7 @@ function renderStatusFooter(state) {
   const update = state.windowsUpdate;
   const offered = update.enabled && update.updateVersion &&
     ((update.state === "available" && update.declinedThisRun) || update.state === "error");
-  const label = update.state === "error" ? "Reintentar actualización" : "Actualizar a v" + update.updateVersion;
+  const label = (update.state === "error" ? "Reintentar actualización a la versión v" : "Actualizar a la versión v") + update.updateVersion;
   return `
     <footer class="launcher-footer" aria-label="Estado del launcher">
       <span class="launcher-footer__status">
@@ -744,8 +782,8 @@ function renderStatusFooter(state) {
         <span>Launcher listo</span>
       </span>
       <span class="launcher-footer__version">${escapeHtml(LAUNCHER_VERSION)}</span>
-      ${offered ? `<button type="button" class="footer-update" data-action="resume-windows-update" ${state.busy ? "disabled" : ""}>
-        ${renderIcon("update", { size: "sm" })}${escapeHtml(label)}
+      ${offered ? `<button type="button" class="footer-update" data-action="resume-windows-update" aria-label="${escapeHtml(label)}" ${state.busy ? "disabled" : ""}>
+        ${renderIcon("update", { size: "sm" })}<span role="tooltip" aria-hidden="true">${escapeHtml(label)}</span>
       </button>` : ""}
     </footer>
   `;
@@ -753,6 +791,7 @@ function renderStatusFooter(state) {
 
 function cleanAccountFormState() {
   return {
+    accountOptionsId: null,
     authEmail: "",
     authError: null,
     authFormOpen: false,
@@ -777,11 +816,18 @@ function openCleanAccountMenuState(state) {
 
 function openAccountFormState(email = "") {
   return {
+    accountOptionsId: null,
     accountMenuOpen: true,
     authEmail: email,
     authError: null,
     authFormOpen: true,
   };
+}
+
+function returnToAccountList(state) {
+  const hasAccounts = state.data?.accounts?.knownAccounts?.length;
+  store.setState(hasAccounts ? openCleanAccountMenuState(state) : closeAccountMenuState());
+  root.querySelector(hasAccounts ? '[data-action="add-account"]' : '[data-action="toggle-account-menu"]')?.focus();
 }
 
 function knownAccountForUserId(state, userId) {
@@ -860,7 +906,37 @@ function gameStructureKey(state) {
   return "fallback:empty";
 }
 
+// Measure the actual typeface, including font changes and fractional sidebar widths.
+const subtitleObserver = new ResizeObserver((entries) => {
+  const layouts = new Map();
+  for (const { target } of entries) {
+    if (!target.isConnected) continue;
+    const line = target.closest(".pack-card__subtitle");
+    const full = line.querySelector(".pack-card__measure");
+    const text = line.querySelector(".pack-card__subtitle-text");
+    layouts.set(text, full.getBoundingClientRect().width <= text.getBoundingClientRect().width
+      ? full.textContent : full.dataset.week);
+  }
+  for (const [text, value] of layouts) if (text.textContent !== value) text.textContent = value;
+});
+
+function observeLibrarySubtitles(region) {
+  subtitleObserver.disconnect();
+  for (const measure of region.querySelectorAll(".pack-card__measure")) {
+    subtitleObserver.observe(measure);
+    subtitleObserver.observe(measure.previousElementSibling);
+  }
+}
+
 function syncLibraryControlValues(state) {
+  const count = root.querySelector("[data-match-count]");
+  if (count) {
+    const total = filterPacks(state.data?.library?.packs || [], state).length;
+    const label = total === 1 ? "1 coincidencia" : `${total} coincidencias`;
+    if (count.textContent !== label) count.textContent = label;
+    root.querySelector('[data-action="clear-library-filters"]').disabled =
+      !state.libraryQuery && state.librarySeason === "all" && state.libraryFavoriteFilter !== "favorites" && state.libraryStatus === "all";
+  }
   const search = root.querySelector("[data-library-search]");
   if (search instanceof HTMLInputElement && document.activeElement !== search) {
     search.value = state.libraryQuery;
@@ -926,7 +1002,10 @@ function resetLoginDraft(email = "") {
 }
 
 function prepareLoginDraftForRender(state) {
-  if (pendingLoginDraftSeed !== null) {
+  if (loginDraftOpen && lastRenderedState?.data?.session?.userId !== state.data?.session?.userId) {
+    loginDraft.clear();
+    pendingLoginDraftSeed = null;
+  } else if (pendingLoginDraftSeed !== null) {
     loginDraft.seed(pendingLoginDraftSeed);
     pendingLoginDraftSeed = null;
   } else if (loginDraftOpen) {
@@ -940,6 +1019,9 @@ function prepareLoginDraftForRender(state) {
 
 function finishLoginDraftRender(state) {
   if (state.authFormOpen) loginDraft.restore(root.querySelector("[data-auth-form]"));
+  if (state.authFormOpen && (!loginDraftOpen || (lastRenderedState?.busy && !state.busy))) {
+    root.querySelector(state.authEmail ? "#hsl-login-password" : "#hsl-login-email")?.focus();
+  }
   loginDraftOpen = Boolean(state.authFormOpen);
 }
 
@@ -958,6 +1040,7 @@ function render(nextState, changedKeys = []) {
   if (!rendererMounted) {
     prepareLoginDraftForRender(state);
     mountRenderer(state);
+    observeLibrarySubtitles(root);
     finishLoginDraftRender(state);
     syncLibraryControlValues(state);
     syncGameMetadataLayout();
@@ -1133,19 +1216,19 @@ function syncOverlayFocus(state) {
   if (overlayType === currentOverlayType) return;
 
   if (overlayType && !currentOverlayType) {
-    overlayReturnFocus = document.activeElement === document.body
-      ? root.querySelector('[data-action="toggle-account-menu"]') : document.activeElement;
+    overlayReturnFocus ??= elementInteractionIdentity(document.activeElement);
   }
   const closing = !overlayType && currentOverlayType;
   currentOverlayType = overlayType;
-  window.requestAnimationFrame(() => {
-    if (overlayType) {
-      root.querySelector("[data-overlay-initial-focus]")?.focus();
-    } else if (closing && overlayReturnFocus?.isConnected) {
-      overlayReturnFocus.focus({ preventScroll: true });
-    }
-    if (!overlayType) overlayReturnFocus = null;
-  });
+  // Regions are already mounted. Restore immediately, even in a throttled window.
+  if (overlayType) {
+    root.querySelector("[data-overlay-initial-focus]")?.focus();
+  } else if (closing) {
+    (resolveInteractionIdentity(overlayReturnFocus)
+      || root.querySelector('[data-action="show-activity-details"], [data-action="show-all-scores"]')
+      || root.querySelector('[data-action="toggle-account-menu"]'))?.focus({ preventScroll: true });
+    overlayReturnFocus = null;
+  }
 }
 
 async function refreshState() {
@@ -2075,7 +2158,7 @@ async function switchAccount(button) {
     if (response.requiresLogin) {
       nextState.accountMenuOpen = true;
       nextState.authEmail = response.email || email;
-      nextState.authError = response.summary || "Inicia sesión de nuevo para esta cuenta.";
+      nextState.authError = "Inicia sesión de nuevo para esta cuenta.";
       nextState.authFormOpen = true;
     } else {
       nextState.accountMenuOpen = false;
@@ -2263,12 +2346,6 @@ function bindActions() {
       return;
     }
 
-    const card = target?.closest("[role='button'][data-action='use-library-pack']");
-
-    if (card && (event.key === "Enter" || event.key === " ")) {
-      event.preventDefault();
-      card.click();
-    }
   });
 
   root.addEventListener("submit", (event) => {
@@ -2332,30 +2409,48 @@ function bindActions() {
       store.setState(accountState.accountMenuOpen ? closeAccountMenuState() : openCleanAccountMenuState(accountState));
     }
 
-    if (action === "show-activity-details" || action === "show-all-scores") {
+    if (action === "show-activity-details" || action === "show-all-scores" || (action === "score-issues" && !current.activeOverlay)) {
       if (!store.getState().data?.session?.hasSession) {
         return;
       }
+      overlayReturnFocus = elementInteractionIdentity(button);
       store.setState({
-        ...closeAccountMenuState(), activeOverlay: "activity", allScores: action === "show-all-scores", scoreLimit: 30,
+        ...closeAccountMenuState(), activeOverlay: "activity", scoreIssues: action === "score-issues", allScores: action === "show-all-scores", scoreLimit: 30,
       });
       refreshScores("open");
       if (action === "show-all-scores") loadArchivedScores();
+      return;
+    }
+    if (action === "score-issues" || action === "score-history") {
+      store.setState({ scoreIssues: action === "score-issues", scoreLimit: 30 });
+      root.querySelector(".drawer-body").scrollTop = 0;
+      const drawer = root.querySelector(".activity-drawer");
+      (drawer?.querySelector('[data-action="score-history"], [data-action="score-issues"]')
+        || drawer?.querySelector('[data-action="refresh-scores"]'))?.focus({ preventScroll: true });
     }
 
     if (action === "score-current" || action === "score-all") {
-      store.setState({ allScores: action === "score-all", scoreLimit: 30 });
+      if (current.allScores === (action === "score-all") && !current.scoreIssues) return;
+      store.setState({ allScores: action === "score-all", scoreIssues: false, scoreLimit: 30 });
       root.querySelector(".drawer-body").scrollTop = 0;
       if (action === "score-all") loadArchivedScores();
     }
 
     if (action === "more-scores") {
-      store.setState({ scoreLimit: (current.scoreLimit || 30) + 30 });
+      const firstAdded = current.scoreLimit || 30;
+      store.setState({ scoreLimit: firstAdded + 30 });
+      const row = root.querySelectorAll(".activity-drawer .score-row")[firstAdded];
+      if (row) {
+        row.tabIndex = -1;
+        row.focus({ preventScroll: true });
+        const drawer = row.closest(".drawer-body");
+        if (drawer) drawer.scrollTop += Math.max(0, row.getBoundingClientRect().bottom - drawer.getBoundingClientRect().bottom);
+      }
     }
 
-    if (action === "refresh-scores" && !button.disabled) {
+    if (action === "refresh-scores" && !button.disabled && button.getAttribute("aria-disabled") !== "true") {
       refreshScores("retry");
-      if (current.allScores) loadArchivedScores();
+      if (current.allScores) loadArchivedScores(true);
     }
 
     if (action === "toggle-library-sort-direction") {
@@ -2367,6 +2462,11 @@ function bindActions() {
       persistLibraryPreferencesSoon({ librarySortDirection });
     }
 
+    if (action === "clear-library-filters") {
+      resetLibraryResultsScroll();
+      store.setState({ libraryQuery: "", librarySeason: "all", libraryFavoriteFilter: "all", libraryStatus: "all" });
+      root.querySelector("[data-library-search]")?.focus();
+    }
     if (action === "toggle-library-favorite-filter") {
       if (button.disabled || !store.getState().data?.session?.hasSession) {
         return;
@@ -2441,6 +2541,15 @@ function bindActions() {
       store.setState(openAccountFormState());
     }
 
+    if (action === "account-options") {
+      const accountOptionsId = current.accountOptionsId === button.dataset.userId ? null : button.dataset.userId;
+      store.setState({ accountOptionsId });
+      if (accountOptionsId) {
+        const options = root.querySelector(".account-options");
+        const list = options?.closest("ul");
+        if (list) list.scrollTop += Math.max(0, options.getBoundingClientRect().bottom - list.getBoundingClientRect().bottom);
+      }
+    }
     if (action === "add-account") {
       resetLoginDraft();
       store.setState(openAccountFormState());
@@ -2452,7 +2561,7 @@ function bindActions() {
 
     if (action === "cancel-login") {
       resetLoginDraft();
-      store.setState(closeAccountMenuState());
+      returnToAccountList(current);
     }
 
     if (action === "refresh") {
@@ -2600,7 +2709,7 @@ function bindActions() {
     }
 
 
-    if (action === "remove-known-account") {
+    if (action === "remove-known-account" || action === "logout") {
       const userId = button.dataset.userId;
       const account = current.data?.accounts?.knownAccounts?.find((item) => item.userId === userId);
 
@@ -2608,7 +2717,8 @@ function bindActions() {
         store.setState({
           activeDialog: {
             email: account?.email || "",
-            type: "forget-account",
+            wasActive: Boolean(account?.isActive),
+            type: action === "logout" ? "logout" : "forget-account",
             userId,
           },
         });
@@ -2629,8 +2739,12 @@ function bindActions() {
       }
     }
 
-    if (action === "logout") {
-      store.setState(closeAccountMenuState());
+    if (action === "confirm-logout" && current.activeDialog?.type === "logout") {
+      if (current.data?.session?.userId !== current.activeDialog.userId) {
+        store.setState({ activeDialog: null });
+        return;
+      }
+      store.setState({ ...closeAccountMenuState(), activeDialog: null });
       runAction(action, "Cerrando sesión", COPY.actions.logout, async () => {
         await flushPendingLibraryPreferences();
         return window.hslLauncher.logout();
@@ -2642,8 +2756,12 @@ function bindActions() {
 store.subscribe((state, changedKeys) => {
   render(state, changedKeys);
   if (changedKeys.includes("data") || changedKeys.includes("connectivity")) refreshScores();
-  if (state.archivedScores && (!state.allScores || state.activeOverlay !== "activity"
-      || state.archivedScores.owner !== state.data?.session?.userId)) store.setState({ archivedScores: null });
+  if (state.archivedScores && (!state.activeOverlay || state.archivedScores.context !== scoreContext(state))) {
+    store.setState({ archivedScores: null });
+  }
+  if (state.activeOverlay === "advanced" || (state.activeOverlay === "activity" && state.allScores)) {
+    if (!store.getState().archivedScores) loadArchivedScores();
+  }
   queueWindowsUpdatePresentation();
   queuePackImportIntentPresentation();
 });
@@ -2677,7 +2795,21 @@ window.addEventListener("keydown", (event) => {
 
   const state = store.getState();
 
-  if (state.activeDialog || state.activeOverlay || state.accountMenuOpen) {
+  if (!state.activeDialog && !state.activeOverlay && state.accountMenuOpen) {
+    if (state.authFormOpen) {
+      resetLoginDraft();
+      returnToAccountList(state);
+    } else if (state.accountOptionsId) {
+      const id = state.accountOptionsId;
+      store.setState({ accountOptionsId: null });
+      resolveInteractionIdentity({ "data-action": "account-options", "data-user-id": id })?.focus();
+    } else {
+      store.setState(closeAccountMenuState());
+      root.querySelector('[data-action="toggle-account-menu"]')?.focus();
+    }
+    return;
+  }
+  if (state.activeDialog || state.activeOverlay) {
     if (state.activeDialog?.type === "windows-update") declineWindowsUpdate();
     else if (state.activeDialog?.type === "pack-deeplink") cancelPresentedPackImportIntent();
     else store.setState({ ...closeAccountMenuState(), activeDialog: null, activeOverlay: null });
@@ -2710,6 +2842,7 @@ function cleanupRendererLifecycle() {
   activeRankingFeedback = null;
   cleanupConnectivitySignals();
   metadataResizeObserver?.disconnect();
+  subtitleObserver.disconnect();
   window.cancelAnimationFrame(metadataLayoutFrame);
   if (libraryPreferencesPersistTimer) {
     window.clearTimeout(libraryPreferencesPersistTimer);

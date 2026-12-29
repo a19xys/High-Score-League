@@ -492,7 +492,7 @@ async function selectVisiblePack(window, { nearBottom = false, requestedTop = 60
     const scroller = document.querySelector('[data-render-region="library-packs"]');
     scroller.dataset.fixtureIdentity ||= 'library-packs-node';
     const bounds = scroller.getBoundingClientRect();
-    const selectableCards = [...scroller.querySelectorAll('[data-action="use-library-pack"]')];
+    const selectableCards = [...scroller.querySelectorAll('.pack-card:has([data-action="use-library-pack"])')];
     const candidates = selectableCards
       .filter((card) => {
         const rect = card.getBoundingClientRect();
@@ -1170,7 +1170,7 @@ async function activationStabilityDiagnostic(window) {
   })()`);
   await waitForFrames(window, 2);
   await window.webContents.executeJavaScript(`(() => {
-    const card = [...document.querySelectorAll('.pack-card[data-action="use-library-pack"]')][0];
+    const card = [...document.querySelectorAll('.pack-card [data-action="use-library-pack"]')][0];
     card?.click();
   })()`);
   await waitFor(window, "window.hslFixture.getSelectionPhase() === 'refresh'");
@@ -1756,6 +1756,7 @@ async function playerPreferencesSmoke(window) {
   const forgetAccount = async (userId) => {
     await window.webContents.executeJavaScript(`(() => {
       if (!document.querySelector('[data-account-menu]')) document.querySelector('[data-action="toggle-account-menu"]')?.click();
+      document.querySelector('[data-action="account-options"][data-user-id=${JSON.stringify(userId)}]')?.click();
       document.querySelector('[data-action="remove-known-account"][data-user-id=${JSON.stringify(userId)}]')?.click();
     })()`);
     await waitFor(window, "document.querySelector('[data-action=\"confirm-forget-account\"]')");
@@ -1810,17 +1811,17 @@ async function profileAccountSmoke(window) {
     await movePointerTo('[data-action="switch-account"][data-user-id="valid"]');
     const rowHover = await style('.account-row:not(.account-row--active) .account-row__surface');
     const innerHover = await style('[data-action="switch-account"][data-user-id="valid"]');
-    await movePointerTo('[data-action="remove-known-account"][data-user-id="valid"]');
+    await movePointerTo('[data-action="account-options"][data-user-id="valid"]');
     const rowForgetHover = await style('.account-row:not(.account-row--active) .account-row__surface');
-    const forgetHover = await style('[data-action="remove-known-account"][data-user-id="valid"]');
+    const forgetHover = await style('[data-action="account-options"][data-user-id="valid"]');
     await window.webContents.executeJavaScript("document.querySelector('[data-action=\"switch-account\"][data-user-id=\"valid\"]')?.focus()");
     const mainFocus = {
       button: await style('[data-action="switch-account"][data-user-id="valid"]'),
       surface: await style('.account-row:not(.account-row--active) .account-row__surface'),
     };
-    await window.webContents.executeJavaScript("document.querySelector('[data-action=\"remove-known-account\"][data-user-id=\"valid\"]')?.focus()");
+    await window.webContents.executeJavaScript("document.querySelector('[data-action=\"account-options\"][data-user-id=\"valid\"]')?.focus()");
     const forgetFocus = {
-      button: await style('[data-action="remove-known-account"][data-user-id="valid"]'),
+      button: await style('[data-action="account-options"][data-user-id="valid"]'),
       surface: await style('.account-row:not(.account-row--active) .account-row__surface'),
     };
     const avatars = await window.webContents.executeJavaScript(`(() => ({
@@ -1879,6 +1880,8 @@ async function profileAccountSmoke(window) {
     const cancelHover = await style('[data-action="cancel-login"]');
     await capture(window, `accounts-existing-${theme}.png`);
     await window.webContents.executeJavaScript("document.querySelector('[data-action=\"cancel-login\"]')?.click()");
+    await waitFor(window, "document.querySelector('.known-accounts') && !document.querySelector('[data-auth-form]')");
+    await window.webContents.executeJavaScript("document.querySelector('[data-action=\"toggle-account-menu\"]').click()");
     await waitFor(window, "!document.querySelector('[data-account-menu]')");
     await delay(190);
     await waitForFrames(window, 2);
@@ -1921,13 +1924,14 @@ async function profileAccountSmoke(window) {
     await window.hslLauncher.setActiveFixtureAccount('fixture');
     if (!document.querySelector('[data-account-menu]')) document.querySelector('[data-action="toggle-account-menu"]')?.click();
   })()`);
-  await waitFor(window, "document.querySelector('[data-action=\"remove-known-account\"][data-user-id=\"fixture\"]')");
+  await waitFor(window, "document.querySelector('[data-action=\"account-options\"][data-user-id=\"fixture\"]')");
+  await window.webContents.executeJavaScript("document.querySelector('[data-action=\"account-options\"][data-user-id=\"fixture\"]').click()");
   await window.webContents.executeJavaScript("document.querySelector('[data-action=\"remove-known-account\"][data-user-id=\"fixture\"]')?.click()");
   await waitFor(window, "document.querySelector('[data-action=\"confirm-forget-account\"]')");
   await window.webContents.executeJavaScript("document.querySelector('[data-action=\"confirm-forget-account\"]')?.click()");
   await waitFor(window, "document.querySelector('[data-action=\"toggle-account-menu\"]')?.title.includes('valid@example.test')", 8_000);
   await window.webContents.executeJavaScript("if (!document.querySelector('[data-account-menu]')) document.querySelector('[data-action=\"toggle-account-menu\"]')?.click()");
-  await waitFor(window, "document.querySelector('.account-row--active [data-action=\"remove-known-account\"][data-user-id=\"valid\"]')");
+  await waitFor(window, "document.querySelector('.account-row--active [data-action=\"account-options\"][data-user-id=\"valid\"]')");
   results.replacement = await window.webContents.executeJavaScript(`(() => ({
     activeTitle: document.querySelector('[data-action="toggle-account-menu"]')?.title || '',
     emptyUserVisible: Boolean(document.querySelector('[data-action="toggle-account-menu"] .account-mini-avatar--empty-user')),
@@ -2282,8 +2286,8 @@ async function microinteractionSmoke(window) {
     await movePointerTo('[data-action="switch-account"][data-user-id="valid"]', 0.4);
     results[theme].accounts.hover = await readStyle('.account-row:not(.account-row--active) .account-row__surface');
     await capture(window, `micro-account-hover-${theme}.png`);
-    await movePointerTo('[data-action="remove-known-account"][data-user-id="valid"]');
-    results[theme].accounts.forget = await readStyle('[data-action="remove-known-account"][data-user-id="valid"]');
+    await movePointerTo('[data-action="account-options"][data-user-id="valid"]');
+    results[theme].accounts.forget = await readStyle('[data-action="account-options"][data-user-id="valid"]');
     await capture(window, `micro-account-forget-hover-${theme}.png`);
     await window.webContents.executeJavaScript("document.querySelector('[data-action=\"toggle-account-menu\"]')?.click() ");
     await waitForFrames(window);
@@ -2664,7 +2668,7 @@ async function alphaAwareLibrarySmoke(window) {
       })),
       scroller,
     };
-    cards[1].click();
+    cards[1].querySelector('[data-action="use-library-pack"]').click();
     return { scrollTop: scroller.scrollTop, target: cards[1].dataset.instanceKey };
   })()`);
   await waitFor(window, `document.querySelector('.pack-card[data-selected="true"]')?.dataset.instanceKey === ${JSON.stringify(selectionSetup.target)}
@@ -2979,11 +2983,15 @@ async function playerScoresSmoke(window) {
     const drawer = document.querySelector("[data-drawer]");
     drawer.querySelector("[data-overlay-initial-focus]").focus();
     window.dispatchEvent(new KeyboardEvent("keydown", { key: "Tab", shiftKey: true }));
-    return drawer.contains(document.activeElement) && document.activeElement.matches("summary");
+    return drawer.contains(document.activeElement) && document.activeElement.dataset.action === "refresh-scores" && !drawer.querySelector(".technical-details");
   })()`);
   if (!focusStayedInside) throw Error("El foco salió del historial");
   await click("score-all");
   await check("03-todos", "document.querySelectorAll('.score-row').length === 7 && document.querySelector('.score-status--attention') && document.querySelector('.score-activity') && !document.querySelector('.score-top')");
+  await click("score-issues");
+  await waitFor(window, "document.querySelectorAll('.score-row').length === 1 && document.activeElement.dataset.action === 'score-history'");
+  await click("score-history");
+  await waitFor(window, "document.querySelectorAll('.score-row').length === 7 && document.activeElement.dataset.action === 'score-issues'");
   await click("close-overlay");
   await click("toggle-theme");
   await waitFor(window, "document.documentElement.dataset.theme === 'light'");
@@ -3030,7 +3038,7 @@ async function playerScoresSmoke(window) {
   const updateAfterVersion = `(() => {
     const version = document.querySelector(".launcher-footer__version");
     const button = document.querySelector(".launcher-footer__version + .footer-update");
-    return version?.textContent === "v0.3.2" && button?.innerText.includes("v0.3.3") &&
+    return version?.textContent === "v0.3.2" && button?.getAttribute("aria-label")?.includes("v0.3.3") && !button.innerText.trim() &&
       button.getBoundingClientRect().left > version.getBoundingClientRect().right;
   })()`;
   await check("12-actualizacion", versionsShown);

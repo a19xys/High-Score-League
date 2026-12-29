@@ -199,7 +199,7 @@ test("titulo monotono, signal beacon, ring unico y subtitulo estructural compart
   assert.match(html, /pack-card__subtitle-icon text-companion-icon/);
   assert.match(gamePanel, /game-week-icon text-companion-icon/);
   assert.match(html, /pack-card__subtitle-text/);
-  assert.match(finalCss, /\.pack-card__subtitle \{[\s\S]*display: flex[\s\S]*align-items: baseline/);
+  assert.match(finalCss, /\.pack-card__subtitle \{[\s\S]*display: flex[\s\S]*align-items: center/);
   assert.match(finalCss, /\.ui-icon\.text-companion-icon\s*\{[^}]*display: inline-block[^}]*inline-size: 1\.16cap[^}]*block-size: 1\.16cap[^}]*flex: 0 0 1\.16cap[^}]*vertical-align: baseline/);
   assert.match(styles, /\.game-week-subtitle\s*\{[^}]*align-items: baseline/);
   assert.match(finalCss, /\.pack-card__subtitle-text[\s\S]*text-overflow: ellipsis/);
@@ -249,7 +249,7 @@ test("pack activo conserva current sin fingir disabled y los estados usan la aut
       ["week-status--closed", "CERRADA"],
       ["week-status--warning", "SIN VINCULAR"],
       ["week-status--unknown", "SIN DATOS"],
-      ["week-status--error", "REQUIERE ATENCION"],
+      ["week-status--error", "ATENCIÓN"],
     ],
   );
   assert.match(styles, /\.pack-card__status \.week-status-badge\.week-status--ready\s*\{[^}]*var\(--state-success\)[^}]*var\(--state-success-bg\)[^}]*color: var\(--state-success\)/);
@@ -302,7 +302,7 @@ test("controles neutros usan solo borde y contenido azules sin alterar fondos ni
   assert.doesNotMatch(neutralHoverCss, /:hover :is\(\.ui-icon, \.action-button-label, small\)/);
   assert.match(styles, /\.secondary-action,\s*\n\.tool-button\s*\{[\s\S]*?transition: transform 0\.16s ease, opacity 0\.16s ease/);
   assert.doesNotMatch(styles, /\.secondary-action,\s*\n\.tool-button\s*\{[^}]*transition:[^;]*(?:border-color|\bcolor\b)/);
-  assert.doesNotMatch(neutralHoverCss, /background:|filter:|brightness|play-button|connection-refresh|favorite-slot|account-forget-button|pack-card/);
+  assert.doesNotMatch(neutralHoverCss, /background:|filter:|brightness|play-button|connection-refresh|favorite-slot|account-options-button|pack-card/);
   assert.match(lightHoverRule, /border-color: var\(--circuit\)/);
   assert.match(lightHoverRule, /color: var\(--circuit\)/);
   assert.doesNotMatch(lightHoverRule, /background:|filter:|brightness/);
@@ -316,7 +316,7 @@ test("controles neutros usan solo borde y contenido azules sin alterar fondos ni
   assert.equal(packTransitionRules.length, 1);
   const packTransition = packTransitionRules[0][2].match(/transition:\s*([^;]+)/)?.[1] || "";
   assert.doesNotMatch(packTransition, /background(?:-color)?|border-color|(?:^|[, ])color\s/);
-  assert.match(styles, /\.pack-card\[role="button"\]:hover[\s\S]*?box-shadow: var\(--shadow-card-hover\)/);
+  assert.match(styles, /\.pack-card:has\(\.pack-card__select:enabled:hover\)[\s\S]*?box-shadow: var\(--shadow-card-hover\)/);
 });
 
 test("IPC y renderer solicitan detección y dejan la validación en main/service", async () => {

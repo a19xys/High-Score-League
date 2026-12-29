@@ -1055,7 +1055,7 @@ button:disabled {
   width: 28px;
   height: 28px;
   flex: 0 0 28px;
-  margin-inline-start: 3px;
+  margin-inline-start: 0;
   place-items: center;
   border: 0;
   border-radius: 999px;
@@ -2351,6 +2351,8 @@ main,
 
 .account-menu-shell {
   position: relative;
+  display: flex;
+  align-items: center;
 }
 
 .session-chip--button {
@@ -2406,7 +2408,7 @@ main,
   z-index: 30;
   display: grid;
   width: min(380px, calc(100vw - 24px));
-  max-height: calc(100vh - 92px);
+  max-height: calc(100vh - 116px);
   overflow-y: auto;
   overscroll-behavior: contain;
   gap: 12px;
@@ -3523,6 +3525,9 @@ body {
 }
 
 .known-accounts--menu {
+  display: grid;
+  min-height: 0;
+  grid-template-rows: auto minmax(0, 1fr);
   border-top: 0;
   gap: 4px;
   padding-top: 0;
@@ -3535,6 +3540,11 @@ body {
 }
 
 .known-accounts--menu ul {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  align-content: start;
+  padding: 3px;
+  min-height: 0;
   gap: 5px;
   margin-top: 0;
 }
@@ -3639,7 +3649,7 @@ div.account-row__button {
 .icon-slot--logout::before { content: ">"; }
 .icon-slot--forget::before { content: "x"; }
 
-.account-forget-button {
+.account-options-button {
   display: grid;
   place-items: center;
   align-self: center;
@@ -3655,24 +3665,19 @@ div.account-row__button {
   padding: 0;
 }
 
-.account-forget-button .ui-icon {
-  width: 16px;
-  height: 16px;
-}
-
-.account-forget-button:hover,
-.account-forget-button:focus-visible {
+.account-options-button:hover,
+.account-options-button:focus-visible {
   border-color: color-mix(in srgb, var(--circuit) 44%, var(--border));
   background: color-mix(in srgb, var(--circuit) 14%, var(--surface-muted));
   color: var(--circuit);
 }
 
-.account-forget-button:focus-visible {
+.account-options-button:focus-visible {
   outline: 2px solid color-mix(in srgb, var(--circuit) 74%, transparent);
   outline-offset: 2px;
 }
 
-.account-forget-button:active:not(:disabled) {
+.account-options-button:active:not(:disabled) {
   border-color: color-mix(in srgb, var(--circuit) 62%, var(--border));
   background: color-mix(in srgb, var(--circuit) 22%, var(--surface-muted));
 }
@@ -3918,16 +3923,6 @@ div.account-row__button {
   color: var(--error);
 }
 
-.account-forget-button {
-  display: grid;
-  place-items: center;
-}
-
-.account-forget-button .ui-icon {
-  background: transparent;
-  color: currentColor;
-}
-
 .account-mini-avatar--empty .account-icon.ui-icon {
   background: transparent;
   color: currentColor;
@@ -3935,7 +3930,7 @@ div.account-row__button {
 
 .account-row__check.ui-icon {
   background: transparent;
-  color: var(--ok);
+  color: var(--circuit);
 }
 
 .account-login-form label > span {
@@ -4012,7 +4007,6 @@ button:disabled .ui-icon,
 .theme-icon.ui-icon,
 .form-label-icon.ui-icon,
 .account-row__check.ui-icon,
-.account-forget-button .ui-icon,
 .account-mini-avatar--empty .account-icon.ui-icon {
   background: transparent;
 }
@@ -4190,8 +4184,7 @@ button:disabled .ui-icon,
   height: 13px;
 }
 
-.account-row__check.ui-icon,
-.account-forget-button .ui-icon {
+.account-row__check.ui-icon {
   width: 16px;
   height: 16px;
 }
@@ -4509,9 +4502,66 @@ button:disabled .ui-icon,
 }
 
 .library-filter-card {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 68px;
   gap: 6px;
   padding: 8px;
 }
+
+.library-filter-card .library-search,
+.library-matches { grid-column: 1 / -1; }
+
+.library-filter-card .library-filters {
+  display: block;
+  min-width: 0;
+}
+
+.library-filter-card .library-sort {
+  grid-column: 2 / -1;
+  min-width: 0;
+  gap: 4px;
+}
+
+.library-filter-card .library-sort__controls { grid-template-columns: minmax(0, 1fr) 30px 30px; gap: 4px; }
+.library-filter-card :is(.library-sort-direction-button, .library-favorite-filter-button) { width: 30px; }
+.library-filter-card :is(button, input, select) { min-width: 0; min-height: 30px; padding-inline: 4px; font-size: 12px; }
+.library-filter-card :is(input, select) { width: 100%; }
+.library-filter-card input { padding-inline: 9px; }
+
+/* Leave the first title and week readable while filtering short windows. */
+@media (max-height: 850px) {
+  .library-panel:has(.library-filter-card) .pack-card--covers .pack-card__media {
+    max-height: clamp(68px, calc(100vh - 558px), 280px);
+    background-color: var(--icon-stage);
+  }
+  .library-panel:has(.library-filter-card) .pack-card--covers .pack-card__art { object-fit: contain; }
+  .library-panel:has(.library-filter-card) .library-control-row--primary {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .library-panel:has(.library-filter-card) .library-filter-card { padding: 6px; gap: 4px; }
+  .library-filter-card :is(.library-search input, .library-filters select, .library-sort select, .library-sort__controls button) {
+    min-height: 30px;
+    font-size: 12px;
+  }
+}
+
+.library-matches {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.library-matches button {
+  background: none;
+  border: none;
+  color: var(--circuit);
+  min-height: 24px;
+  cursor: pointer;
+}
+
+.library-matches button:disabled { color: var(--text-muted); cursor: default; }
+.library-matches button:enabled:hover { text-decoration: underline; }
 
 .library-search,
 .library-filter-field,
@@ -4879,6 +4929,9 @@ button:disabled .ui-icon,
 }
 
 .library-section--packs {
+  /* The renderer preserves this scroller. Avoid a second browser adjustment
+     when compact covers change height with the filter panel. */
+  overflow-anchor: none;
   display: block;
   align-content: start;
   align-items: start;
@@ -5427,7 +5480,8 @@ button:disabled .ui-icon,
 }
 
 /* LOCAL-LAUNCHER-SELECTION-METADATA-STAR-POLISH-6: selection, metadata recalc and favorite mark. */
-.pack-card[role="button"]:focus-visible {
+.pack-card:focus-visible,
+.pack-card:has(.pack-card__select:focus-visible) {
   outline: 2px solid color-mix(in srgb, var(--circuit) 72%, transparent);
   outline-offset: 3px;
 }
@@ -5869,7 +5923,7 @@ html:not([data-theme="dark"]) .icon-button:hover {
 
 html:not([data-theme="dark"]) .app-dialog__button.app-dialog__button--primary {
   border-color: color-mix(in srgb, var(--circuit) 75%, var(--border));
-  background: var(--circuit);
+  background: var(--primary-fill);
   color: var(--text-inverse);
 }
 
@@ -5973,7 +6027,7 @@ html:not([data-theme="dark"]) .badge-error {
   pointer-events: none;
 }
 
-.pack-card[role="button"]:hover {
+.pack-card:has(.pack-card__select:enabled:hover) {
   border-color: color-mix(in srgb, var(--circuit) 28%, var(--card-border));
   box-shadow: var(--shadow-card-hover);
 }
@@ -5994,7 +6048,8 @@ html:not([data-theme="dark"]) .badge-error {
   cursor: default;
 }
 
-.pack-card[role="button"]:focus-visible {
+.pack-card:focus-visible,
+.pack-card:has(.pack-card__select:focus-visible) {
   outline: 3px solid color-mix(in srgb, var(--selection-ring) 76%, transparent);
   outline-offset: 3px;
 }
@@ -6060,14 +6115,56 @@ html:not([data-theme="dark"]) .badge-error {
   padding: 9px 3px 10px;
 }
 
+.pack-card__select {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  width: 100%;
+  height: 100%;
+  background: transparent;
+  border: none;
+  padding: 0;
+  cursor: pointer;
+}
+
+.pack-card__select:disabled { pointer-events: none; }
+.pack-card__select:focus-visible { outline: none; }
+.pack-card__status { pointer-events: none; }
+
+.pack-card--covers {
+  --inset: 13px;
+  --star: 28px;
+  --clearance: 8px;
+  container-type: inline-size;
+}
+
 .pack-card--covers .favorite-slot {
-  top: 13px;
-  left: 13px;
+  top: var(--inset);
+  left: var(--inset);
+  width: var(--star);
+  height: var(--star);
 }
 
 .pack-card--covers .pack-card__status {
-  top: 13px;
-  right: 13px;
+  inset: var(--inset) var(--inset) auto calc(var(--inset) + var(--star) + var(--clearance));
+  max-width: none;
+  height: var(--star);
+  align-items: center;
+}
+
+.pack-card--covers .pack-card__status .badge {
+  min-width: 0;
+  max-width: 100%;
+  padding-inline: 5px;
+  white-space: nowrap;
+  overflow: hidden;
+}
+
+@container (width < 135px) {
+  .pack-card--covers .pack-card__status .badge {
+    padding-inline: 4px;
+    font-size: 9px;
+  }
 }
 
 .pack-card--list .pack-card__media,
@@ -6111,7 +6208,7 @@ html:not([data-theme="dark"]) .badge-error {
 }
 
 .pack-card--icons .pack-card__status--dot {
-  top: 15px;
+  top: calc(13px + (28px - 11px) / 2);
   right: 15px;
 }
 
@@ -6134,7 +6231,7 @@ html:not([data-theme="dark"]) .pack-card {
   box-shadow: var(--shadow-card);
 }
 
-html:not([data-theme="dark"]) .pack-card[role="button"]:hover {
+html:not([data-theme="dark"]) .pack-card:has(.pack-card__select:enabled:hover) {
   box-shadow: var(--shadow-card-hover);
 }
 
@@ -6503,17 +6600,25 @@ html[data-theme="dark"] .status-beacon--pack {
   display: none;
 }
 
-.pack-card__subtitle {
+.pack-card:not(.pack-card--icons) .pack-card__text {
+  gap: 5px;
+}
+
+.pack-card:not(.pack-card--icons) .pack-card__text .pack-card__subtitle {
+  position: relative;
   display: flex;
   width: 100%;
   min-width: 0;
-  align-items: baseline;
+  align-items: center;
   gap: 5px;
   line-height: 1.2;
 }
 
+.game-week-subtitle:has(.text-companion-icon) { align-items: center; }
 .ui-icon.text-companion-icon {
+  /* Size calendar masks by the cap height of the adjacent label. */
   display: inline-block;
+  --icon-optical-y: -0.04cap;
   inline-size: 1.16cap;
   block-size: 1.16cap;
   flex: 0 0 1.16cap;
@@ -6531,7 +6636,15 @@ html[data-theme="dark"] .status-beacon--pack {
   color: currentColor;
 }
 
+.pack-card__measure {
+  position: absolute;
+  visibility: hidden;
+  white-space: nowrap;
+  width: max-content;
+}
+
 .pack-card__subtitle-text {
+  flex: 1;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -6755,12 +6868,12 @@ html[data-theme="dark"] .status-beacon--pack {
   flex: 0 0 19px;
   color: currentColor;
   --icon-optical-x: -0.5px;
-  --icon-optical-y: 1px;
+  --icon-optical-y: 0px;
 }
 
 .game-hero-indicator--favorite .game-hero-indicator__icon.ui-icon {
-  --hero-indicator-icon-size: 20px;
-  --icon-optical-y: -0.1px;
+  /* The star has a heavier lower half than the check. Adjust the mask only. */
+  --icon-optical-y: -0.03em;
 }
 
 .game-hero-indicator--error .game-hero-indicator__icon.ui-icon {
@@ -6888,23 +7001,13 @@ html:not([data-theme="dark"]) .game-hero-indicator {
   transform: translateY(1px);
 }
 
-.play-button {
-  --full-primary-hover-background: linear-gradient(
-    180deg,
-    color-mix(in srgb, var(--circuit) 92%, var(--surface)),
-    color-mix(in srgb, var(--circuit-strong) 94%, var(--surface-strong))
-  );
-}
-
-.app-dialog__button--primary {
-  --full-primary-hover-background: linear-gradient(
-    180deg,
-    color-mix(in srgb, var(--circuit) 94%, var(--surface)),
-    color-mix(in srgb, var(--circuit-strong) 94%, var(--surface-strong))
-  );
+html :is(.play-button, .app-dialog__button--primary):not(:disabled) {
+  color: var(--text-inverse);
+  background: linear-gradient(var(--primary-fill), var(--primary-press));
 }
 
 :is(.play-button, .app-dialog__button--primary) {
+  --full-primary-hover-background: linear-gradient(var(--primary-highlight), var(--primary-fill));
   --full-primary-hover-border: color-mix(in srgb, var(--circuit) 66%, var(--text-inverse));
   --full-primary-hover-shadow:
     0 0 0 3px color-mix(in srgb, var(--circuit) 18%, transparent),
@@ -6925,14 +7028,24 @@ html :is(.play-button, .app-dialog__button--primary):hover:not(:disabled) {
 }
 
 :is(.play-button, .app-dialog__button--primary):focus-visible {
-  outline: 3px solid var(--text-inverse);
+  outline: 3px solid var(--circuit);
   outline-offset: 3px;
   box-shadow: var(--full-primary-focus-shadow);
 }
 
-:is(.play-button, .app-dialog__button--primary):active:not(:disabled) {
+html :is(.play-button, .app-dialog__button--primary):active:not(:disabled) {
+  background: var(--primary-press);
   transform: translateY(1px);
 }
+
+html :is(.play-button, .app-dialog__button--primary):disabled {
+  background: var(--surface-muted);
+  color: var(--text-muted);
+  border-color: var(--border);
+  box-shadow: none;
+  opacity: 1;
+}
+.game-detail-card .play-button:disabled .action-icon.ui-icon { color: currentColor; }
 
 /* Player scores */
 .score-card {
@@ -6967,7 +7080,36 @@ html :is(.play-button, .app-dialog__button--primary):hover:not(:disabled) {
   line-height: 1.5;
   color: var(--text-muted);
 }
-.score-card .score-counts, .game-detail-card .score-card .score-counts { color: var(--state-warning); font-weight: 700; }
+.score-record { min-height: 76px; display: grid; align-items: center; }
+.score-skeleton { display: flex; gap: 16px; }
+.score-skeleton i {
+  flex: 1;
+  height: 64px;
+  background:
+    linear-gradient(var(--surface-muted) 0 0) 0 0 / 80% 12px,
+    linear-gradient(var(--border) 0 0) 0 22px / 56% 20px,
+    linear-gradient(var(--surface-muted) 0 0) 0 52px / 70% 12px;
+  background-repeat: no-repeat;
+}
+.score-updates {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 4px;
+  color: var(--text-muted);
+  font-size: 13px;
+}
+.activity-summary-card .score-updates:has(> span:only-child:empty) { display: none; }
+.activity-summary-card .score-heading .score-refresh { font: 600 12px var(--font-sans); color: var(--text-muted); }
+.activity-drawer .score-updates { min-height: 32px; }
+.score-updates .activity-details-button { color: var(--state-warning); min-height: 30px; }
+.activity-details-button[aria-disabled=true] { color: var(--text-muted); cursor: default; }
+.activity-drawer .score-card h3 { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.activity-drawer .score-record { min-height: 80px; }
+.activity-drawer .score-updates > span { flex: 1 1 180px; }
+.activity-drawer .score-updates { align-content: center; }
+.score-updates button:focus-visible { outline: 2px solid var(--circuit); }
 .score-metrics {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 185px), 1fr));
@@ -7028,10 +7170,9 @@ html :is(.play-button, .app-dialog__button--primary):hover:not(:disabled) {
 .score-status--official { color: var(--state-success); background: var(--state-success-bg); }
 .score-status--pending { color: var(--state-warning); background: var(--state-warning-bg); }
 .score-status--attention, .score-status--invalid { color: var(--state-error); background: var(--state-error-bg); }
-.score-row .technical-details { margin: 2px 0 0; }
 .activity-drawer summary { cursor: pointer; color: var(--text-muted); font-weight: 700; font-size: 13px; }
-.activity-drawer .technical-details dd { white-space: normal; overflow-wrap: anywhere; }
-.activity-drawer .technical-details div { grid-template-columns: minmax(90px, 28%) minmax(0, 1fr); }
+.dev-tools .technical-details dd { white-space: normal; overflow-wrap: anywhere; }
+.dev-tools .technical-details div { grid-template-columns: minmax(90px, 28%) minmax(0, 1fr); }
 .activity-drawer { grid-template-columns: minmax(0, 1fr); }
 .drawer-layer:has(.activity-drawer) { width: min(620px, 92vw); }
 .score-filters { padding: 4px; gap: 3px; border-radius: 10px; background: var(--surface-muted); }
@@ -7052,8 +7193,11 @@ html :is(.play-button, .app-dialog__button--primary):hover:not(:disabled) {
   border-color: var(--border);
   box-shadow: var(--shadow-card);
 }
-.launcher-footer:has(.footer-update) { min-height: 46px; gap: 8px; }
+.launcher-footer { gap: 8px; }
 .footer-update {
+  position: relative;
+  width: 28px;
+  justify-content: center;
   display: inline-flex;
   align-items: center;
   gap: 4px;
@@ -7065,7 +7209,21 @@ html :is(.play-button, .app-dialog__button--primary):hover:not(:disabled) {
   font-size: 12px;
   font-weight: 700;
 }
-.footer-update .ui-icon { width: 13px; height: 13px; }
+.footer-update .ui-icon { width: 18px; height: 18px; flex-shrink: 0; }
+.footer-update [role=tooltip] {
+  display: none;
+  position: absolute;
+  bottom: calc(100% + 6px);
+  z-index: 20;
+  padding: 6px 10px;
+  white-space: nowrap;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: var(--shadow-card);
+}
+.footer-update:is(:hover, :focus) [role=tooltip] { display: block; }
 [data-theme="dark"] .footer-update { color: var(--circuit); }
 .notice-action { margin: 8px 8px 0 0; }
 :is(.footer-update, .notice-action, .score-filters button, .activity-details-button):hover:not(:disabled) {
@@ -7136,7 +7294,34 @@ html :is(.play-button, .app-dialog__button--primary):hover:not(:disabled) {
   background: color-mix(in srgb, var(--circuit-strong) 66%, var(--background));
   --full-primary-hover-background: color-mix(in srgb, var(--circuit-strong) 61%, var(--background));
 }
-.account-menu__actions:has([data-action="logout"]) { grid-template-columns: 1fr 1fr; }
+.account-menu__actions { grid-template-columns: 1fr; }
+.account-menu__actions .account-primary { justify-content: center; }
+.account-options-button span { letter-spacing: 1px; color: inherit; }
+.account-options-button[aria-expanded=true] { color: var(--circuit); }
+.account-options {
+  display: flex;
+  flex-wrap: wrap;
+  grid-column: 1 / -1;
+  gap: 4px;
+  padding: 0 0 6px 5px;
+}
+.account-options button {
+  flex: auto;
+  min-height: 32px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  font-size: 12px;
+  color: var(--text);
+  background: var(--surface);
+  cursor: pointer;
+}
+.account-options button:hover { border-color: var(--circuit); }
+.account-menu :focus-visible { outline: 2px solid var(--circuit); }
+.account-row__session-warning { color: var(--state-warning); }
+.session-chip--button .account-chip-avatar { border: 1px solid var(--avatar-border); }
+.session-chip--button:is(:hover, :focus-visible, [aria-expanded=true]) .account-chip-avatar {
+  border-color: var(--circuit);
+}
 .account-menu__actions .account-primary { grid-column: 1 / -1; }
 
 @container (min-width: 860px) {

@@ -431,7 +431,7 @@ async function getArchivedScores() {
   if (!session.hasSession || !session.userId) return null;
   const library = await librarySnapshotAuthority.read(config);
   const archives = await readArchivedQueues(config, session, library.packs);
-  return { owner: session.userId, archives };
+  return { owner: session.userId, sessionRevision: session.sessionRevision, hslOrigin: config.hslOrigin, archives };
 }
 
 async function readArchivedQueues(config, session, packs) {
@@ -467,12 +467,13 @@ async function getPlayerScores() {
   const session = await getAuthState(config, { deferRemote: true });
   const owner = session.userId;
   if (!session.hasSession || !owner || session.requiresLogin) return { status: "unavailable" };
-  return readPlayerScores({
+  const result = await readPlayerScores({
     config, owner, signal,
     resolveSession: ({ force }) => resolveCanonicalSessionResult(config, {
       userId: owner, connected: true, force, signal,
     }),
   });
+  return { ...result, sessionRevision: session.sessionRevision, hslOrigin: config.hslOrigin };
 }
 
 function getRemoteOperationSignal() {
@@ -1579,7 +1580,7 @@ async function openPackContent(target, options = {}) {
   }
 
   if (target.kind === "local") {
-    const result = await options.openPathImpl(target.path);
+    const result = await options.openPathImpl(target.path, options.packRoot);
 
     if (typeof result === "string" && result.trim() !== "") {
       return {
@@ -1609,6 +1610,7 @@ async function openPackManual(options = {}) {
   const target = config.pack?.errorCode ? { available: false, reason: config.packErrors[0] } : resolvePackManual(config.pack);
   const result = await openPackContent(target, {
     ...options,
+    packRoot: config.pack?.packRoot,
     externalLine: "Manual abierto en el navegador.",
     externalSummary: "Manual abierto.",
     localLine: "Manual local abierto.",

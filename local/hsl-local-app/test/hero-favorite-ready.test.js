@@ -354,7 +354,7 @@ test("responsive indicators remain CSS pills and icon-only circles without inter
   assert.match(styles, /@container hero-indicator-lane \(max-width: 120px\)[\s\S]*game-hero-indicator--favorite/);
   assert.doesNotMatch(styles, /game-hero-indicator[^}]*width: 40px|game-hero-indicator[^}]*height: 40px/);
   assert.match(styles, /\.game-hero-indicator__icon\.ui-icon\s*\{[^}]*width: 17px[^}]*height: 17px[^}]*flex: 0 0 17px/);
-  assert.match(styles, /\.game-hero-indicator--favorite \.game-hero-indicator__icon\.ui-icon\s*\{[^}]*--hero-indicator-icon-size: 20px/);
+  assert.match(styles, /\.game-hero-indicator--favorite \.game-hero-indicator__icon\.ui-icon\s*\{[^}]*--icon-optical-y: -0\.03em/);
   assert.doesNotMatch(styles, /@container game-hero \(max-width: (?:360|520)px\)/);
   assert.match(styles, /\.game-hero-indicators-region[\s\S]*pointer-events: none/);
   assert.match(styles, /\.game-hero-indicator[\s\S]*cursor: default[\s\S]*pointer-events: none/);

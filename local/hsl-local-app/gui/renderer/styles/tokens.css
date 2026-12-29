@@ -18,6 +18,10 @@
   --text-soft: #7a8fa6;
   --text-inverse: #ffffff;
   --hover: #e4edf7;
+  --primary-fill: #096b98;
+  --primary-highlight: #0b739e;
+  --primary-press: #06547d;
+  --avatar-border: color-mix(in srgb, var(--border) 84%, var(--circuit));
   --circuit: #0f78a8;
   --circuit-strong: #0b5f87;
   --circuit-soft: #d9eef8;
@@ -99,6 +103,10 @@
   --text-soft: #718096;
   --text-inverse: #ffffff;
   --hover: #263244;
+  --primary-fill: #007788;
+  --primary-highlight: #007f91;
+  --primary-press: #006474;
+  --avatar-border: var(--border);
   --circuit: #22d3ee;
   --circuit-strong: #06b6d4;
   --circuit-soft: #0e3c4c;

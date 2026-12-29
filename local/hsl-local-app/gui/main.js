@@ -1,8 +1,9 @@
 const path = require("node:path");
 const fs = require("node:fs");
 const { pathToFileURL } = require("node:url");
-const { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, net, powerMonitor, safeStorage, shell } = require("electron");
+const { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, net, powerMonitor, safeStorage, session, shell } = require("electron");
 const service = require("./launcher-service");
+const { createManualReader } = require("./manual-reader");
 const { applyLibraryLocationCandidate, showLibraryLocationDialog } = require("./library-location-dialog");
 const { createConnectivityService, isCommittedConnected } = require("../src/connectivity-service");
 const { createRankingCapabilitiesService, safeRankingUrl } = require("../src/ranking-capabilities-service");
@@ -1269,9 +1270,13 @@ function registerIpc() {
       state,
     };
   });
+  const openLocalManual = createManualReader({
+    BrowserWindow, session, getParent: () => mainWindow,
+    openExternalFile: filePath => shell.openPath(filePath),
+  });
   registerLauncherStateHandler("launcher:open-manual", () => service.openPackManual({
     openExternalImpl: (url) => shell.openExternal(url),
-    openPathImpl: (filePath) => shell.openPath(filePath),
+    openPathImpl: openLocalManual,
   }));
   registerLauncherStateHandler("launcher:open-ranking", async () => {
     const state = await service.getLauncherState({ deferRemoteMembership: true });

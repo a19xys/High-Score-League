@@ -228,7 +228,7 @@ function snapshot({ libraryVariant = activeLibraryVariant, playTime = "12,6 h", 
     { displayName: "Cuenta con iniciales", email: "player.ygjpq@example.test", hasLocalSession: true, initials: "FUK", isActive: activeUserId === "typography", userId: "typography" },
     { displayName: "Cuenta AA", email: "aa@example.test", hasLocalSession: true, initials: "AA", isActive: activeUserId === "aa", userId: "aa" },
     { displayName: "Cuenta HSL", email: "hsl@example.test", hasLocalSession: true, initials: "HSL", isActive: activeUserId === "hsl", userId: "hsl" },
-    { displayName: "Cuenta bloqueada", email: "relogin@example.test", hasLocalSession: false, isActive: false, requiresLogin: true, userId: "relogin" },
+    { displayName: "Cuenta bloqueada", email: "relogin@example.test", hasLocalSession: false, isActive: false, requiresLogin: true, sessionStatus: "revoked", userId: "relogin" },
   ].filter((account) => !forgottenAccountIds.has(account.userId));
   const noActiveSession = accountFixtureMode === "remembered";
   const preferenceProfileId = accountFixtureMode === "empty" || noActiveSession
@@ -374,7 +374,7 @@ function snapshot({ libraryVariant = activeLibraryVariant, playTime = "12,6 h", 
       pending: { items: [{ box: "pending", game: "pack-0", weekId: "week-0", score: 15700, detectedAt: "2026-12-29T00:02Z", ok: true }] },
       sent: { items: [{ box: "sent", game: "pack-0", weekId: "week-0", score: 9420, receipt: "received-2" }] },
       failed: { items: [] },
-      otherWeeks: [{ box: "failed", game: "pack-1", weekId: "week-1", score: 8190, detectedAt: "2026-12-28T15:02Z", failure: { friendlyReason: "Partida interrumpida" } }],
+      otherWeeks: [{ box: "failed", game: "pack-1", weekId: "week-1", score: 8190, detectedAt: "2026-12-28T15:02Z", outcome: "review", failure: { friendlyReason: "En revisión" } }],
       totals: { pending: 1, failed: 0, sent: 1 },
     } : { totals: { failed: 0, pending: 0, sent: 0 } },
     readiness: {

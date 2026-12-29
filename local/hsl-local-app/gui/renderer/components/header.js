@@ -89,7 +89,7 @@ function renderAccountText(account) {
   `;
 }
 
-function renderKnownAccount(account, disabled, switchAction) {
+function renderKnownAccount(account, disabled, switchAction, state) {
   const check = account.isActive
     ? renderIcon("check", { className: "account-row__check icon-slot icon-slot--check", label: "Cuenta seleccionada", size: "sm" })
     : `<span class="account-row__check" aria-hidden="true"></span>`;
@@ -98,32 +98,41 @@ function renderKnownAccount(account, disabled, switchAction) {
     ${renderAccountAvatar(account)}
     ${renderAccountText(account)}
   `;
-  const forgetButton = `
-    <button class="account-forget-button" type="button" data-action="remove-known-account" data-user-id="${escapeHtml(account.userId)}" title="Olvidar cuenta" aria-label="Olvidar cuenta" ${disabled}>
-      ${renderIcon("forget-account", { className: "icon-slot icon-slot--forget", size: "sm" })}
+  const expanded = state.accountOptionsId === account.userId;
+  const id = escapeHtml(account.userId);
+  const label = escapeHtml(accountAriaLabel(account));
+  const optionsButton = `
+    <button class="account-options-button" type="button" data-action="account-options" data-user-id="${id}"
+      aria-label="Opciones de ${label}" aria-expanded="${expanded}" title="Opciones de cuenta" ${disabled}>
+      <span aria-hidden="true">•••</span>
     </button>
+    ${expanded ? `<div class="account-options" role="group" aria-label="Opciones de ${label}">
+      ${account.isActive && state.data.session?.hasSession
+        ? `<button type="button" data-action="logout" data-user-id="${id}" ${disabled}>Cerrar sesión</button>` : ""}
+      <button type="button" data-action="remove-known-account" data-user-id="${id}" ${disabled}>Olvidar en este equipo</button>
+    </div>` : ""}
   `;
 
-  if (account.isActive) {
+  if (account.isActive && !account.requiresLogin) {
     return `
       <li class="account-row account-row--active">
         <div class="account-row__surface">
         <div class="account-row__button" aria-current="true" title="${escapeHtml(accountAriaLabel(account))}" aria-label="${escapeHtml(accountAriaLabel(account))}">
           ${rowContent}
         </div>
-        ${forgetButton}
+        ${optionsButton}
         </div>
       </li>
     `;
   }
 
   return `
-    <li class="account-row">
+    <li class="account-row ${account.isActive ? "account-row--active" : ""}">
       <div class="account-row__surface">
       <button class="account-row__button" type="button" data-action="switch-account" data-user-id="${escapeHtml(account.userId)}" data-email="${escapeHtml(account.email || "")}" title="${escapeHtml(switchAction.reason || accountAriaLabel(account))}" aria-label="${escapeHtml(accountAriaLabel(account))}" ${!switchAction.available && switchAction.reason ? `aria-describedby="${switchAction.reasonId}" aria-disabled="true"` : ""} ${disabled}>
         ${rowContent}
       </button>
-      ${forgetButton}
+      ${optionsButton}
       </div>
     </li>
   `;
@@ -161,7 +170,7 @@ function renderAuthForm(state, options = {}) {
           ${state.busy && state.busyLabel === "Conectando" ? "Conectando..." : "Entrar"}
         </button>
         <button class="tool-button" type="button" data-action="cancel-login" ${disabled}>
-          Cancelar
+          ${mode === "empty" ? "Cancelar" : "Volver"}
         </button>
       </div>
     </form>
@@ -180,7 +189,14 @@ function renderAccountMenu(state) {
     `;
   }
   const activeAccount = getActiveAccount(data?.accounts, data?.session);
-  const activeEmail = activeAccount?.email || "";
+  if (state.authFormOpen) {
+    return `
+      <div class="account-menu" data-account-menu>
+        <strong>${state.authEmail ? "Iniciar sesión" : "Añadir cuenta"}</strong>
+        ${renderAuthForm(state)}
+      </div>
+    `;
+  }
   const session = deriveSessionPresentation(data?.session, data?.accounts, state);
   const switchAction = deriveSupportingActions(state).switchAccount;
 
@@ -190,28 +206,23 @@ function renderAccountMenu(state) {
         ${renderAccountAvatar(activeAccount, "avatar--compact")}
         <div class="min-w-0">
           <strong>${escapeHtml(activeAccount ? accountCompactLabel(activeAccount) : SESSION_CHIP_EMPTY_LABEL)}</strong>
-          ${activeEmail ? `<p>${escapeHtml(activeEmail)}</p>` : ""}
+          ${activeAccount ? `<p>Cuenta activa</p>` : ""}
         </div>
       </div>
       ${session.actionRequired === true ? `<p class="account-session-state" data-severity="${escapeHtml(session.severity)}">${escapeHtml(session.title)}</p>` : ""}
       <div class="known-accounts known-accounts--menu">
         <strong>Cuentas</strong>
         ${accounts.length
-          ? `<ul>${accounts.map((account) => renderKnownAccount(account, disabled, switchAction)).join("")}</ul>`
+          ? `<ul data-preserve-scroll="accounts">${accounts.map((account) => renderKnownAccount(account, disabled, switchAction, state)).join("")}</ul>`
           : `<p class="account-empty-note">Sin cuentas recordadas.</p>`}
         ${!switchAction.available && switchAction.reason ? `<p class="sr-only" id="${switchAction.reasonId}">${escapeHtml(switchAction.reason)}</p>` : ""}
       </div>
       <div class="account-menu__actions">
-        ${data?.session?.hasSession ? `
-          <button class="tool-button" type="button" data-action="show-all-scores" ${disabled}>Mis puntuaciones</button>
-          <button class="tool-button" type="button" data-action="logout" ${disabled}>Cerrar sesión</button>
-        ` : ""}
         <button class="tool-button account-primary icon-slot-button" type="button" data-action="add-account" ${disabled}>
           ${renderIcon("add", { className: "button-icon icon-slot icon-slot--add", size: "sm" })}
           <span>Añadir cuenta</span>
         </button>
       </div>
-      ${renderAuthForm(state)}
     </div>
   `;
 }

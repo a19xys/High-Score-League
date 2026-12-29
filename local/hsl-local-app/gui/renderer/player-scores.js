@@ -1,3 +1,35 @@
+// The server returns the whole account. View changes only re-filter the same snapshot.
+export function scoreContext({ data, connectivity }) {
+  const { session, remoteConfiguration } = data || {};
+  if (!session?.hasSession || session.requiresLogin || !session.userId) return null;
+  return JSON.stringify([session.userId, session.sessionRevision, remoteConfiguration?.hslOrigin,
+    connectivity?.deployment?.environment, connectivity?.deployment?.apiVersion, connectivity?.deploymentGeneration]);
+}
+
+function matchesRequest(result, data) {
+  return result?.owner === data.session.userId
+    && result.sessionRevision === data.session.sessionRevision
+    && result.hslOrigin === data.remoteConfiguration?.hslOrigin;
+}
+
+export function createArchiveReader(store, read) {
+  return async function load(force = false) {
+    const current = store.getState();
+    const context = scoreContext(current);
+    if (!context) return;
+    const owner = current.data.session.userId;
+    const previous = current.archivedScores?.context === context ? current.archivedScores : null;
+    if (previous?.status === "loading" || (!force && previous?.status === "ready")) return;
+    const loading = { owner, context, status: "loading", archives: previous?.archives };
+    store.setState({ archivedScores: loading });
+    let result;
+    try { result = await read(); } catch { /* Show the local read error separately. */ }
+    if (store.getState().archivedScores !== loading || scoreContext(store.getState()) !== context) return;
+    store.setState({ archivedScores: matchesRequest(result, current.data) && Array.isArray(result.archives)
+      ? { ...result, context, status: "ready" } : { owner, context, status: "error" } });
+  };
+}
+
 // Read independently of launcher snapshots. A late response must never replace
 // the current account's history, even after switching away and back.
 export function createScoreReader(store, read) {
@@ -5,19 +37,22 @@ export function createScoreReader(store, read) {
   let previousKey = null;
   let refreshedAt = 0;
   return async function refresh(reason) {
-    const { data, connectivity } = store.getState();
+    const state = store.getState();
+    const { data, connectivity, playerScores } = state;
+    const context = scoreContext(state);
     const session = data?.session;
     const owner = session?.hasSession && session.userId;
     const status = !owner || session.requiresLogin ? "locked"
       : connectivity?.reachability === "offline" ? "offline"
         : connectivity?.reachability !== "connected" ? "waiting" : "loading";
-    const key = JSON.stringify([owner, status, session?.sessionRevision, data?.queue?.lastSuccessAt]);
+    const key = JSON.stringify([context, status, data?.queue?.lastSuccessAt]);
     if (key === previousKey && reason !== "retry"
         && !(reason === "open" && Date.now() - refreshedAt > 30000)) return;
     previousKey = key;
     const request = ++generation;
     refreshedAt = Date.now();
-    store.setState({ playerScores: { owner, status } });
+    const keep = status === "loading" && playerScores?.context === context && playerScores?.status === "ready";
+    store.setState({ playerScores: keep ? { ...playerScores, refreshing: true } : { owner, status, context } });
     if (status !== "loading") return;
     let result;
     try {
@@ -25,23 +60,32 @@ export function createScoreReader(store, read) {
     } catch {
       // The local queue remains available even if the request fails.
     }
-    if (request !== generation || store.getState().data?.session?.userId !== owner) return;
-    const ready = result?.owner === owner && result.status === "ready" && Array.isArray(result.rows);
-    store.setState({ playerScores: ready ? result : { owner, status: "unavailable" } });
+    if (request !== generation || scoreContext(store.getState()) !== context) return;
+    const ready = matchesRequest(result, data) && result.status === "ready" && Array.isArray(result.rows);
+    store.setState({ playerScores: ready ? { ...result, context } : { owner, context, status: "unavailable" } });
   };
 }
 
-function inContext(row, game, packs) {
+function inContext(row, game) {
   if (game?.weekId) return row.weekId === game.weekId;
-  if (!game) return false;
-  const pack = packs.find(p => p.weekId && p.weekId === row.weekId);
-  return Boolean((game.packId && row.packId === game.packId)
-    || (game.gameId && [row.gameId, pack?.gameId].includes(game.gameId))
-    || (game.rom && row.rom === game.rom));
+  // A shared ROM or game name does not identify a competition.
+  return Boolean(!row.weekId && game?.packId && row.packId === game.packId);
 }
 
 function eventKey(row) {
   return row.runId && row.candidateId ? JSON.stringify([row.runId, row.candidateId]) : row.duplicateKey;
+}
+
+// Failed delivery is not necessarily actionable. Terminal outcomes stay in the
+// chronology. A matching server record always supersedes the local assessment.
+function localKind(item) {
+  if (item.box === "sent") return "sent";
+  if (item.historical) return item.box === "pending" ? "attention" : "archived";
+  if (item.outcome === "review") return "attention";
+  if (item.outcome === "interrupted") return "interrupted";
+  if (item.outcome === "invalid" || item.delivery === "denied") return "ineligible";
+  if (item.box === "failed" || item.ok === false) return "attention";
+  return "pending";
 }
 
 function describe(row, pack) {
@@ -56,11 +100,14 @@ export function scoreSummary(state, all = false) {
   const packs = library?.packs || [];
   const byWeek = new Map(packs.filter(pack => pack.weekId).map(pack => [pack.weekId, pack]));
   const byPack = new Map(packs.filter(pack => pack.packId).map(pack => [pack.packId, pack]));
-  const source = state.playerScores;
-  const identified = game?.weekId || game?.packId || game?.gameId || game?.rom;
-  const status = !session?.hasSession || session.requiresLogin ? "locked"
+  const context = scoreContext(state);
+  const belongs = snapshot => context && snapshot?.owner === session.userId &&
+    snapshot.context === context;
+  const source = belongs(state.playerScores) ? state.playerScores : null;
+  const identified = game?.weekId || game?.packId;
+  const status = !context ? "locked"
     : !all && !identified ? "unlinked"
-    : source?.owner === session.userId ? source?.status || "waiting" : "waiting";
+    : source?.status || "waiting";
   const history = status === "ready" ? source.rows : [];
   const titles = new Map();
   const receipts = new Map();
@@ -69,31 +116,32 @@ export function scoreSummary(state, all = false) {
   const details = [];
   const unscored = [];
   for (const row of history) {
-    if (!all && !inContext(row, game, packs)) continue;
+    if (!all && !inContext(row, game)) continue;
     const official = describe({ ...row, kind: row.valid ? "official" : "invalid" }, byWeek.get(row.weekId));
     if (row.title) titles.set(row.weekId, row.title);
-    receipts.set(row.id, official);
+    if (row.id) receipts.set(row.id, official);
     if (eventKey(row)) keys.set(eventKey(row), official);
     rows.push(official);
   }
 
-  const archive = all && state.archivedScores?.owner === session?.userId ? state.archivedScores : null;
-  const local = [
+  const archive = all && belongs(state.archivedScores) ? state.archivedScores : null;
+  const local = !context ? [] : [
     ...(queue.pending?.items || []), ...(queue.failed?.items || []), ...(queue.sent?.items || []),
     ...(queue.unscored || []), ...(all ? queue.otherWeeks || [] : []),
     ...(archive?.archives || []).filter(item => item.packKey !== state.data.scope?.packKey),
   ];
   for (const item of local) {
-    const weekId = item.weekId || (!item.packKey && game?.weekId) || null;
-    const pack = byPack.get(item.packId || item.game) || byWeek.get(weekId);
+    const weekId = item.weekId || (!item.packKey && !item.historical && game?.weekId) || null;
+    const candidate = byPack.get(item.packId || item.game);
+    const pack = byWeek.get(weekId) || (!weekId || candidate?.weekId === weekId ? candidate : null);
     const row = describe({
       weekId, packId: item.packId || item.game, score: item.score, date: item.detectedAt || item.session,
       title: item.title || pack?.title || titles.get(weekId)
         || (weekId && weekId === game?.weekId ? game.displayName : null)
-        || (item.historical && typeof item.game === "string" && item.game.includes(" ") ? item.game : null),
+        || (item.historical && !item.packKey && !weekId ? game?.displayName : null),
       local: item,
     }, pack);
-    if (!all && !inContext(row, game, packs) && !(item.historical && !weekId)) continue;
+    if (!all && !inContext(row, game) && !(item.historical && !item.packKey && !weekId && game)) continue;
     if (item.box === "unscored" || item.description) {
       unscored.push(row);
       continue;
@@ -109,8 +157,7 @@ export function scoreSummary(state, all = false) {
       details.push(row);
       continue;
     }
-    row.kind = item.box === "sent" ? "sent"
-      : item.box === "failed" || item.historical || item.ok === false ? "attention" : "pending";
+    row.kind = localKind(item);
     rows.push(row);
   }
   rows.sort((a, b) => (new Date(b.date).getTime() || 0) - (new Date(a.date).getTime() || 0));
@@ -119,9 +166,9 @@ export function scoreSummary(state, all = false) {
   const top = all ? [] : [...confirmed].sort((a, b) => b.score - a.score).slice(0, 3);
   const games = all ? new Set(confirmed.map(row => row.gameId || row.rom || row.title)) : null;
   return {
-    status, rows, details, unscored, top, best: top[0] || null, latest: confirmed[0],
+    status, refreshing: Boolean(source?.refreshing), rows, details, unscored, top, best: top[0] || null, latest: confirmed[0],
     confirmed: confirmed.length, games: games?.size, archiveStatus: archive?.status,
     pending: rows.filter(row => row.kind === "pending").length,
-    attention: rows.filter(row => ["attention", "invalid"].includes(row.kind)).length,
+    attention: rows.filter(row => row.kind === "attention").length,
   };
 }

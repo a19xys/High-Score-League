@@ -151,7 +151,7 @@ test("header keeps a binary CSS status and integrates refresh in the same chip",
   assert.match(styles, /\.connection-chip--connected\s*\{[\s\S]*?var\(--state-success\)/);
   assert.match(styles, /\.connection-chip--disconnected\s*\{[\s\S]*?var\(--state-error\)/);
   assert.match(styles, /connection-chip--unresolved[\s\S]*visibility: hidden/);
-  assert.match(styles, /\.connection-refresh-button\s*\{[\s\S]*?margin-inline-start: 3px[\s\S]*?border: 0[\s\S]*?background: transparent[\s\S]*?color: inherit/);
+  assert.match(styles, /\.connection-refresh-button\s*\{[\s\S]*?margin-inline-start: 0[\s\S]*?border: 0[\s\S]*?background: transparent[\s\S]*?color: inherit/);
   assert.doesNotMatch(styles, /\.connection-chip\s*\{[^}]*justify-content: space-between/);
   assert.doesNotMatch(styles, /\.connection-refresh-button\s*\{[^}]*margin-inline-start: auto/);
   assert.match(styles, /\.connection-refresh-button:focus-visible[\s\S]*outline:/);

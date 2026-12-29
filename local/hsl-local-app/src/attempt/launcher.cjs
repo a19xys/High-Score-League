@@ -160,6 +160,9 @@ function projectAttempts(config, queue, rows) {
       receipt: confirmed ? row.receipt : null,
       delivery: row.delivery,
       ok: !failed,
+      // Presentation only. Keep the delivery state and queue counters intact.
+      outcome: !failed ? null : row.held ? 'review'
+        : row.state === 'interrupted' ? 'interrupted' : 'invalid',
       errors: [],
       warnings: [],
       failure: failed
