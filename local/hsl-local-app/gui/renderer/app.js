@@ -743,10 +743,10 @@ function renderStatusFooter(state) {
         ${renderIcon("check", { className: "footer-status-icon", size: "sm" })}
         <span>Launcher listo</span>
       </span>
-      <span class="launcher-footer__version">
-        ${offered ? `<button type="button" class="footer-update" data-action="resume-windows-update" ${state.busy ? "disabled" : ""}>${escapeHtml(label)}</button>` : ""}
-        ${LAUNCHER_VERSION}
-      </span>
+      <span class="launcher-footer__version">${escapeHtml(LAUNCHER_VERSION)}</span>
+      ${offered ? `<button type="button" class="footer-update" data-action="resume-windows-update" ${state.busy ? "disabled" : ""}>
+        ${renderIcon("update", { size: "sm" })}${escapeHtml(label)}
+      </button>` : ""}
     </footer>
   `;
 }

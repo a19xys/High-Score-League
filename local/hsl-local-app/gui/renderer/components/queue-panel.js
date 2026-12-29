@@ -40,7 +40,7 @@ function renderRecord(model, { all = false, drawer = false } = {}) {
   if (drawer) {
     return `<ol class="score-top" aria-label="Mejores puntuaciones oficiales">
       ${model.top.map((row, i) => `<li>
-        <span>${i === 0 ? "Récord personal" : i === 1 ? "2.ª mejor" : "3.ª mejor"}</span>
+        <span class="score-position">${i === 0 ? renderIcon("ranking", { size: "sm" }) + "Récord personal" : i === 1 ? "2.ª mejor" : "3.ª mejor"}</span>
         <strong>${scoreText(row.score)}</strong>
         <small>${dateText(row.date)}</small>
       </li>`).join("")}
@@ -48,7 +48,9 @@ function renderRecord(model, { all = false, drawer = false } = {}) {
   }
 
   return `<div class="score-metrics">
-    <div><span>Récord personal oficial</span><strong>${scoreText(best.score)}</strong></div>
+    <div><span>Récord personal oficial</span><strong>${scoreText(best.score)}</strong>
+      <small>${dateText(best.date)}</small>
+    </div>
     <div><span>Última puntuación oficial</span><strong>${scoreText(latest.score)}</strong>
       <small>${dateText(latest.date)}</small>
     </div>

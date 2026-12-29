@@ -73,7 +73,8 @@ test("dialog copy, safe initial focus, decline semantics and non-catastrophic er
   const appSource = await fsp.readFile(path.join(__dirname, "..", "gui", "renderer", "app.js"), "utf8");
   const { renderAppDialog } = await import("../gui/renderer/components/app-dialog.js");
   const dialog = renderAppDialog({ activeDialog: { type: "windows-update", version: "0.3.2" }, windowsUpdate: { currentVersion: "0.3.1" } });
-  assert.match(dialog, /v0\.3\.1[\s\S]*v0\.3\.2/);
+  assert.match(dialog, /Actualización disponible<\/h2>/);
+  assert.match(dialog, /Versión actual[\s\S]*v0\.3\.1[\s\S]*Nueva versión[\s\S]*v0\.3\.2/);
   assert.match(appSource, /data-action="resume-windows-update"/);
   assert.match(dialogSource, /action: "decline-windows-update", autofocus: true, label: "Más tarde"/);
   assert.match(dialogSource, /action: "accept-windows-update", label: "Actualizar ahora", variant: "primary"/);

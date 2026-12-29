@@ -18,7 +18,11 @@ test("BrowserWindow exercises player scores, offline, diagnostics and the deferr
     windowsHide: true,
   });
   const views = JSON.parse(stdout.trim());
-  assert.equal(views.length, 16);
+  assert.equal(views.length, 19);
+  for (const screen of ["historial", "actualizacion", "pospuesta"]) {
+    const themes = views.filter(view => view.name.includes(screen)).map(view => view.theme);
+    assert.deepEqual(new Set(themes), new Set(["light", "dark"]), screen);
+  }
   assert.deepEqual(new Set(views.map(view => view.theme)), new Set(["light", "dark"]));
   assert.ok(views.every(view => view.overflow.length === 0));
 });

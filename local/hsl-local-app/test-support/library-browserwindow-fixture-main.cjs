@@ -2965,8 +2965,16 @@ async function playerScoresSmoke(window) {
   window.setSize(1440, 1040);
   await run("document.querySelector('.app-main').style.setProperty('--library-sidebar-width','390px')");
   await check("01-ficha", `document.querySelector('.score-metrics') && !document.querySelector('.action-block-reasons, [data-action="show-settings"]')`);
+  const matchesPanel = (card, panel) => run(`(() => {
+    const a = getComputedStyle(document.querySelector('${card}'));
+    const b = getComputedStyle(document.querySelector('${panel}'));
+    return a.backgroundImage === "none" && a.backgroundColor === b.backgroundColor &&
+      a.borderColor === b.borderColor && a.borderRadius === b.borderRadius;
+  })()`);
+  if (!await matchesPanel(".score-card", ".game-metadata-grid")) throw Error("La ficha no usa el estilo de los datos del juego");
   await click("show-activity-details");
   await check("02-historial", "document.querySelectorAll('.score-row').length === 5 && document.querySelectorAll('.score-top li').length === 3");
+  if (!await matchesPanel(".activity-drawer .score-card", ".score-row")) throw Error("Los récords no usan el estilo del historial");
   const focusStayedInside = await run(`(() => {
     const drawer = document.querySelector("[data-drawer]");
     drawer.querySelector("[data-overlay-initial-focus]").focus();
@@ -2980,6 +2988,9 @@ async function playerScoresSmoke(window) {
   await click("toggle-theme");
   await waitFor(window, "document.documentElement.dataset.theme === 'light'");
   window.setSize(1200, 620);
+  await click("show-activity-details");
+  await check("19-historial-claro", "document.querySelectorAll('.score-top li').length === 3");
+  await click("close-overlay");
   await run("window.hslFixture.emitConnectivityStatus('disconnected')");
   await run("document.querySelector('.game-scroll').scrollTop = 5000");
   await check("04-sin-conexion", "document.querySelector('.score-card').innerText.includes('Sin conexión')");
@@ -3011,10 +3022,25 @@ async function playerScoresSmoke(window) {
   await check("11-importar", `document.querySelector('[data-action="import-pack-zip"]')`);
   await click("close-dialog");
   await run("window.hslFixture.offerUpdate()");
-  await check("12-actualizacion", "document.querySelector('.app-dialog').innerText.includes('v0.3.2')");
+  const versionsShown = `(() => {
+    const [current, next] = document.querySelectorAll(".update-versions strong");
+    return current?.textContent === "v0.3.2" && next?.textContent === "v0.3.3" &&
+      current.getBoundingClientRect().right < next.getBoundingClientRect().left;
+  })()`;
+  const updateAfterVersion = `(() => {
+    const version = document.querySelector(".launcher-footer__version");
+    const button = document.querySelector(".launcher-footer__version + .footer-update");
+    return version?.textContent === "v0.3.2" && button?.innerText.includes("v0.3.3") &&
+      button.getBoundingClientRect().left > version.getBoundingClientRect().right;
+  })()`;
+  await check("12-actualizacion", versionsShown);
   await click("decline-windows-update");
-  await check("13-pospuesta", "document.querySelector('.footer-update').innerText.includes('v0.3.3')");
+  await check("13-pospuesta", updateAfterVersion);
+  await click("toggle-theme");
+  await waitFor(window, "document.documentElement.dataset.theme === 'dark'");
+  await check("17-pospuesta-oscuro", updateAfterVersion);
   await click("resume-windows-update");
+  await check("18-actualizacion-oscuro", versionsShown);
   await click("accept-windows-update");
   await check("14-descarga", "document.querySelector('.busy-overlay').innerText.includes('45 %')");
   await run("window.hslFixture.failDownload()");

@@ -148,11 +148,16 @@ function renderWindowsUpdateDialog(state) {
 
   return `
     <div class="app-dialog-layer" data-dialog-backdrop>
-      <section class="app-dialog app-dialog--windows-update" role="dialog" aria-modal="true" aria-labelledby="${titleId}" aria-describedby="${descriptionId}" data-dialog>
+      <section class="app-dialog app-dialog--windows-update app-dialog--update-offer" role="dialog" aria-modal="true" aria-labelledby="${titleId}" aria-describedby="${descriptionId} update-versions" data-dialog>
         <div class="app-dialog__header">
-          <p class="eyebrow">Actualización disponible</p>
-          <h2 id="${titleId}">Actualizar High Score League</h2>
-          <p id="${descriptionId}">Tienes instalada la versión <strong>v${escapeHtml(state.windowsUpdate.currentVersion)}</strong>. Está disponible la <strong>v${escapeHtml(state.activeDialog.version)}</strong>. El launcher se reiniciará al actualizar.</p>
+          <div class="update-symbol">${renderIcon("download", { size: "lg", loading: "eager" })}</div>
+          <h2 id="${titleId}">Actualización disponible</h2>
+          <p id="${descriptionId}">Hay una nueva versión de High Score League Launcher.</p>
+          <div class="update-versions" id="update-versions">
+            <div>Versión actual<strong>v${escapeHtml(state.windowsUpdate.currentVersion)}</strong></div>
+            ${renderIcon("arrow-right", { size: "sm" })}
+            <div>Nueva versión<strong>v${escapeHtml(state.activeDialog.version)}</strong></div>
+          </div>
         </div>
         <div class="app-dialog__actions app-dialog__actions--windows-update">
           ${buttons.map(renderDialogButton).join("")}
