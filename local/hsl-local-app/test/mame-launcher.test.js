@@ -345,6 +345,7 @@ test("launchMameDetailed captures stdout and stderr tails", async (t) => {
       assert.equal(args.includes("-plugin"), false);
       assert.equal(options.cwd, argumentValue(args, "-homepath"));
       assert.deepEqual(options.stdio, ["ignore", "pipe", "pipe"]);
+      assert.ok(!options.windowsHide, "MAME must be free to show its game window");
 
       const child = new EventEmitter();
       child.stdout = new EventEmitter();

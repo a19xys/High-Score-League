@@ -302,7 +302,46 @@ function renderPackDeepLinkResultDialog(dialog) {
   `;
 }
 
+export function gameFailureDialog(action, result) {
+  if (!["play", "practice"].includes(action) || result?.ok !== false || result.reason === "pack-update-required") return null;
+  const mode = action === "play" ? "la competición" : "la práctica";
+  const messages = {
+    CLIENT_VERSION: "La liga todavía no admite esta versión del launcher. Comprueba si hay una actualización o inténtalo más tarde.",
+    PROFILE: "La liga no admite esta combinación de juego y versión del launcher. Comprueba si hay actualizaciones.",
+    NOT_ELIGIBLE: "La liga no ha autorizado esta partida. Revisa tu participación y la semana seleccionada.",
+    AUTH: "Vuelve a iniciar sesión para competir.",
+    "session-requires-login": "Vuelve a iniciar sesión para competir.",
+    "session-missing": "Inicia sesión para competir.",
+    "not-member": "Necesitas participar en esta temporada para competir.",
+    "membership-not-confirmed": "No se pudo confirmar tu participación. Espera unos segundos y vuelve a intentarlo.",
+    "competition-context-changed": "El juego, la cuenta o la conexión han cambiado. Vuelve a intentarlo.",
+    "pack-currentness-unknown": "No se pudo verificar la revisión del juego. Comprueba la conexión e inténtalo de nuevo.",
+    "pack-operation-busy": "Espera a que termine la operación en curso y vuelve a intentarlo.",
+  };
+  const key = result.authorizationCode || result.reason;
+  const message = Object.hasOwn(messages, key) ? messages[key] : result.mameSpawned
+    ? "El juego se ha cerrado de forma inesperada. Consulta las herramientas de diagnóstico para revisar lo ocurrido."
+    : action === "play"
+      ? "No se ha podido preparar la partida. Comprueba la conexión y vuelve a intentarlo. Si se repite, consulta las herramientas de diagnóstico."
+      : "Comprueba los archivos del juego y vuelve a intentarlo. Puedes consultar los detalles en las herramientas de diagnóstico.";
+  return { type: "game-failure", title: result.mameSpawned ? "Se interrumpió " + mode : "No se pudo iniciar " + mode, message };
+}
+
 export function renderAppDialog(state) {
+  if (state?.activeDialog?.type === "game-failure") {
+    const { title, message } = state.activeDialog;
+    return `<div class="app-dialog-layer" data-dialog-backdrop>
+      <section class="app-dialog" role="alertdialog" aria-modal="true" aria-labelledby="game-error-title" aria-describedby="game-error-description" data-dialog>
+        <div class="app-dialog__header">
+          <h2 id="game-error-title">${escapeHtml(title)}</h2>
+          <p id="game-error-description">${escapeHtml(message)}</p>
+        </div>
+        <div class="app-dialog__actions">
+          ${renderDialogButton({ action: "close-dialog", autofocus: true, label: "Aceptar", variant: "primary" })}
+        </div>
+      </section>
+    </div>`;
+  }
   if (state?.activeDialog?.type === "pack-deeplink") {
     return renderPackDeepLinkDialog(state.activeDialog);
   }

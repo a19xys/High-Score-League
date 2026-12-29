@@ -172,7 +172,9 @@ function controller(options) {
           g.dips.some((v) => d.portTag === v.portTag && d.mask === v.mask && d.value === v.value),
         )
       )
-        throw Error('Autorización no disponible. ' + (g?.code || 'Revisa la sesión y la revisión'));
+        throw Object.assign(Error('Autorización no disponible. HTTP ' + result.status + ' · ' + (g?.code || 'Respuesta no válida')), {
+          authorizationCode: g?.code || 'INVALID_GRANT',
+        });
       const observe = observationClock(g.issued, a, b);
       await call('attach', g);
       checkActive();
@@ -312,7 +314,7 @@ function controller(options) {
       .catch((err) => {
         notify({ error: err.message, status: 'Ejecución finalizada' });
         trace({ error: err.message });
-        return { ok: false, error: err.message };
+        return { ok: false, error: err.message, authorizationCode: err.authorizationCode };
       })
       .finally(async () => {
         clearTimeout(timer);

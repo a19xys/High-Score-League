@@ -920,7 +920,7 @@ test("renderer product hierarchy includes connection, player actions, activity a
   const service = await fsp.readFile(path.join(__dirname, "..", "gui", "launcher-service.js"), "utf8");
 
   assert.match(app, /app-main/);
-  assert.match(app, /import \{ renderAppDialog \} from "\.\/components\/app-dialog\.js"/);
+  assert.match(app, /import \{ [^}]*\brenderAppDialog\b[^}]*\} from "\.\/components\/app-dialog\.js"/);
   assert.match(app, /import \{ renderBusyOverlay \} from "\.\/components\/busy-overlay\.js"/);
   assert.match(app, /renderOverlay\(state\)[\s\S]*renderAppDialog\(state\)[\s\S]*renderBusyOverlay\(state\)/);
   assert.match(app, /busy: false/);

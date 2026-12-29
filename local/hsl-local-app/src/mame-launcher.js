@@ -278,17 +278,6 @@ async function launchMame(config, rom, mode, spawnImpl = spawn, lifecycle = null
   });
 }
 
-function trimOutputLines(lines) {
-  if (lines.length <= OUTPUT_TAIL_LIMIT) {
-    return lines;
-  }
-
-  return [
-    `... ${lines.length - OUTPUT_TAIL_LIMIT} linea(s) anteriores omitidas ...`,
-    ...lines.slice(-OUTPUT_TAIL_LIMIT),
-  ];
-}
-
 async function launchMameDetailed(config, rom, mode, spawnImpl = spawn, lifecycle = null) {
   const launch = buildMameArgs(config, rom, mode);
   assertLaunchResources(config, launch);
@@ -298,12 +287,14 @@ async function launchMameDetailed(config, rom, mode, spawnImpl = spawn, lifecycl
   return new Promise((resolve, reject) => {
     const stdoutLines = [];
     const stderrLines = [];
+    // In a Windows GUI, inherited console handles open a terminal. windowsHide
+    // can hide MAME's own window too. Drain both pipes instead.
     const child = spawnImpl(launch.command, launch.args, spawnOptionsForLaunch(launch, ["ignore", "pipe", "pipe"]));
-
 
     const collect = (target) => (chunk) => {
       const lines = String(chunk).split(/\r?\n/).filter((line) => line.trim() !== "");
-      target.push(...lines);
+      for (const line of lines) target.push(line.slice(-2048));
+      if (target.length > OUTPUT_TAIL_LIMIT) target.splice(0, target.length - OUTPUT_TAIL_LIMIT);
     };
 
     if (child.stdout?.on) {
@@ -317,8 +308,8 @@ async function launchMameDetailed(config, rom, mode, spawnImpl = spawn, lifecycl
     attachProcessLifecycle(child, lifecycle, resolve, reject, (code) => ({
       exitCode: code ?? 1,
       launch,
-      stderrLines: trimOutputLines(stderrLines),
-      stdoutLines: trimOutputLines(stdoutLines),
+      stderrLines,
+      stdoutLines,
     }));
   });
 }

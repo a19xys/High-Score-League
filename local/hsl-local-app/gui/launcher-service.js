@@ -24,7 +24,7 @@ const {
 const { buildDiagnoseReport } = require("../src/diagnose");
 const { writeDiagnosticReport } = require("../src/diagnostic-logs");
 const { listJsonFiles, readEventFile } = require("../src/event-files");
-const { launchMame, launchMameDetailed } = require("../src/mame-launcher");
+const { launchMameDetailed } = require("../src/mame-launcher");
 const attempts = require("../src/attempt/launcher.cjs").createAttemptService();
 const { readPlayerScores } = require("../src/player-scores");
 const { formatPlayTime } = require("../src/playtime-format");
@@ -2038,7 +2038,9 @@ async function playCompetitionActionReserved(options = {}) {
   return {
     action:'play-competition', mameSpawned, launchAttempted:mameSpawned, phase:'mame-closed',
     ok:outcome?.ok===true, exitCode:outcome?.ok?0:1,
-    summary:outcome?.ok?'Partida finalizada. Consulta Mis puntuaciones.':outcome?.error||'No se pudo iniciar la competición.',
+    authorizationCode: outcome?.authorizationCode,
+    summary: outcome?.ok ? 'Partida finalizada. Consulta Mis puntuaciones.'
+      : mameSpawned ? 'La competición terminó con un problema.' : 'No se pudo iniciar la competición.',
     lines:outcome?.error?[outcome.error]:[],
     state:await readState({deferRemoteMembership:true}),
   };
@@ -2132,16 +2134,18 @@ async function playPracticeReserved(options = {}) {
   const captured = await captureConsoleAsync(() => (
     options.launchMameImpl
       ? options.launchMameImpl(context.config, context.config.pack.rom, "practice", undefined, mameLifecycle)
-      : launchMame(context.config, context.config.pack.rom, "practice", undefined, mameLifecycle)
+      : launchMameDetailed(context.config, context.config.pack.rom, "practice", undefined, mameLifecycle)
   ));
   requestPlayTimeSync("mame-close", { ensureFollowUp: mameSpawned }).catch(() => {});
-  const exitCode = Number.isInteger(captured.result) ? captured.result : captured.exitCode;
+  const exitCode = Number.isInteger(captured.result) ? captured.result : captured.result?.exitCode ?? captured.exitCode;
+  const diagnosticLines = exitCode === 0 ? summarizeMameOutput(captured.result)
+    : [`MAME · código de salida ${exitCode}`, ...(captured.result?.stdoutLines || []), ...(captured.result?.stderrLines || [])];
 
   return {
     action: "practice",
     exitCode,
     launchAttempted: true,
-    lines: captured.lines,
+    lines: [...captured.lines, ...diagnosticLines],
     mameSpawned,
     ok: exitCode === 0,
     phase: "mame-closed",

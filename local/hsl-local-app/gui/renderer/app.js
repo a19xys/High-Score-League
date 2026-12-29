@@ -1,6 +1,6 @@
 import { createStore, appendLog } from "./state.js";
 import { COPY } from "./components/copy.js";
-import { renderAppDialog } from "./components/app-dialog.js";
+import { gameFailureDialog, renderAppDialog } from "./components/app-dialog.js";
 import { renderBusyOverlay } from "./components/busy-overlay.js";
 import { renderDevTools } from "./components/dev-tools.js";
 import {
@@ -2031,6 +2031,9 @@ async function runAction(action, busyLabel, title, fn, options = {}) {
       Object.assign(statePatch, options.responsePatch(response) || {});
     }
 
+    const failure = gameFailureDialog(action, response);
+    if (failure && !statePatch.activeDialog && !store.getState().activeDialog) statePatch.activeDialog = failure;
+
     store.setState(statePatch);
     restoreTriggerFocus();
     if (action === "choose-pack-directory" && !store.getState().activeDialog) {
@@ -2043,9 +2046,11 @@ async function runAction(action, busyLabel, title, fn, options = {}) {
 
     if (runId !== busyRunSequence) return;
 
+    const failure = gameFailureDialog(action, { ok: false });
     store.setState({
       busy: false,
       busyLabel: null,
+      ...(failure && !store.getState().activeDialog ? { activeDialog: failure } : {}),
       logs: appendLog(store.getState().logs, {
         details: [error.message || String(error)],
         ok: false,
