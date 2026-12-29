@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useId, useRef, useState } from "react";
+import { ProfileAvatar } from "@/components/profile/profile-avatar";
 import { processImageFile } from "@/lib/media/process-image";
 import { MEDIA_PRESETS, type MediaPresetKey } from "@/lib/media/presets";
 import type { MediaSelection } from "@/lib/media/types";
@@ -67,11 +68,9 @@ export function MediaUpload({
   const previewClass =
     preset === "game-header"
       ? "aspect-video w-full object-cover"
-      : preset === "avatar"
-        ? "h-24 w-24 rounded-full object-cover"
-        : preset === "benchmark-icon"
-          ? "h-20 w-20 rounded-lg object-contain"
-          : "h-28 w-28 rounded-xl object-contain";
+      : preset === "benchmark-icon"
+        ? "h-20 w-20 rounded-lg object-contain"
+        : "h-28 w-28 rounded-xl object-contain";
 
   return (
     <div className="rounded-xl border p-3 theme-border theme-surface-muted">
@@ -83,7 +82,9 @@ export function MediaUpload({
         }
       >
         <div className={preset === "game-header" ? "overflow-hidden rounded-lg theme-surface-strong" : "shrink-0"}>
-          {shownUrl ? (
+          {preset === "avatar" ? (
+            <ProfileAvatar avatarUrl={shownUrl} initials={fallbackText ?? ""} size="large" />
+          ) : shownUrl ? (
             <img alt={`Vista previa: ${label}`} className={previewClass} src={shownUrl} />
           ) : (
             <div className={`${previewClass} flex items-center justify-center border border-dashed text-xs theme-border theme-text-muted`}>

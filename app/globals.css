@@ -9,6 +9,8 @@
   --background: #eef4fb;
   --surface: #fbfdff;
   --surface-muted: #e7eef7;
+  --avatar-placeholder-bg: #e2e8f0;
+  --avatar-placeholder-fg: #000000;
   --surface-strong: #10243f;
   --surface-elevated: #ffffff;
   --surface-hover: #e4edf7;
@@ -69,6 +71,8 @@
     --background: #0f172a;
     --surface: #172033;
     --surface-muted: #1e293b;
+    --avatar-placeholder-bg: #0f172a;
+    --avatar-placeholder-fg: #ffffff;
     --surface-strong: #020617;
     --surface-elevated: #172033;
     --surface-hover: #263244;
@@ -133,6 +137,8 @@ html[data-theme="dark"] {
   --background: #0f172a;
   --surface: #172033;
   --surface-muted: #1e293b;
+  --avatar-placeholder-bg: #0f172a;
+  --avatar-placeholder-fg: #ffffff;
   --surface-strong: #020617;
   --surface-elevated: #172033;
   --surface-hover: #263244;
@@ -449,6 +455,11 @@ textarea {
       linear-gradient(90deg, rgba(255, 255, 255, 0.045) 1px, transparent 1px);
     background-size: 30px 30px;
     mask-image: linear-gradient(to right, rgba(0, 0, 0, 0.7), transparent 88%);
+  }
+
+  .profile-avatar-placeholder {
+    background-color: var(--avatar-placeholder-bg);
+    color: var(--avatar-placeholder-fg);
   }
 
   .profile-avatar-glow {

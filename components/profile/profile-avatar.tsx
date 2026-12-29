@@ -7,13 +7,14 @@ type ProfileAvatarProps = {
   avatarUrl?: string | null;
   initials: string;
   username?: string | null;
-  size?: "chat" | "submission" | "pill" | "small" | "medium" | "large" | "hero";
+  size?: "nav" | "chat" | "submission" | "pill" | "small" | "medium" | "large" | "hero";
   decorative?: boolean;
   className?: string;
   glow?: boolean;
 };
 
 const sizeClasses = {
+  nav: "h-full w-full",
   chat: "h-7 w-7 text-[10px]",
   submission: "h-7 w-7 text-[9px]",
   pill: "h-8 w-8 text-[10px] sm:h-9 sm:w-9 sm:text-xs",
@@ -33,12 +34,12 @@ export function ProfileAvatar({
   glow = false,
 }: ProfileAvatarProps) {
   const [failedAvatarUrl, setFailedAvatarUrl] = useState<string | null>(null);
-  const { showImage, showInitials } = getProfileAvatarPresentation(
+  const { showImage, showSilhouette } = getProfileAvatarPresentation(
     avatarUrl,
     failedAvatarUrl,
   );
 
-  const sharedClassName = `${sizeClasses[size]} relative shrink-0 overflow-hidden rounded-full theme-surface-strong ${className}`;
+  const sharedClassName = `${sizeClasses[size]} relative shrink-0 overflow-hidden rounded-full ${showSilhouette ? "profile-avatar-placeholder" : "theme-surface-strong"} ${className}`;
 
   const avatar = (
     <span
@@ -47,7 +48,12 @@ export function ProfileAvatar({
       className={`${sharedClassName} inline-flex items-center justify-center font-bold`}
       role={decorative ? undefined : "img"}
     >
-      {showInitials ? initials || "HSL" : null}
+      {showSilhouette ? (
+        <svg aria-hidden="true" className="h-4/5 w-4/5" fill="currentColor" viewBox="0 0 24 24">
+          <circle cx="12" cy="6.5" r="5.25" />
+          <path d="M3 19.5C3.9 15.4 7.6 13 12 13s8.1 2.4 9 6.5a2.5 2.5 0 0 1-2.45 3H5.45a2.5 2.5 0 0 1-2.45-3Z" />
+        </svg>
+      ) : null}
       {showImage ? (
         // eslint-disable-next-line @next/next/no-img-element
         <img

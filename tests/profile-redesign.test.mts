@@ -170,26 +170,35 @@ test("the profile workspace is accessible, mounted and free of the old anchor na
   assert.equal(historyExists, false);
 });
 
-test("avatar image and initials are mutually exclusive across valid, absent and failed states", async () => {
+test("avatar uses an image or a single silhouette across valid, absent and failed states", async () => {
   const avatar = await read("components", "profile", "profile-avatar.tsx");
 
   assert.deepEqual(getProfileAvatarPresentation("/avatar.png", null), {
     showImage: true,
-    showInitials: false,
+    showSilhouette: false,
   });
   assert.deepEqual(getProfileAvatarPresentation(null, null), {
     showImage: false,
-    showInitials: true,
+    showSilhouette: true,
   });
   assert.deepEqual(getProfileAvatarPresentation("/avatar.png", "/avatar.png"), {
     showImage: false,
-    showInitials: true,
+    showSilhouette: true,
   });
   assert.deepEqual(getProfileAvatarPresentation("/new-avatar.png", "/old-avatar.png"), {
     showImage: true,
-    showInitials: false,
+    showSilhouette: false,
   });
-  assert.match(avatar, /showInitials \? initials \|\| "HSL" : null/);
+  assert.deepEqual(getProfileAvatarPresentation("   ", null), {
+    showImage: false,
+    showSilhouette: true,
+  });
+  assert.match(avatar, /showSilhouette \? \(\s*<svg aria-hidden="true"/);
+  assert.doesNotMatch(avatar, /\{initials\}|showInitials/);
+  const nav = await read("components", "auth", "auth-nav-item.tsx");
+  const editor = await read("components", "media-upload.tsx");
+  assert.match(nav, /<ProfileAvatar[\s\S]*?size="nav"/);
+  assert.match(editor, /preset === "avatar" \? \(\s*<ProfileAvatar/);
   assert.match(avatar, /showImage \? \([\s\S]*<img/);
   assert.match(avatar, /onError=\{\(\) => setFailedAvatarUrl\(avatarUrl \?\? null\)\}/);
   assert.match(avatar, /role=\{decorative \? undefined : "img"\}/);

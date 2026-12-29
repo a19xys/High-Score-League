@@ -1,5 +1,6 @@
 "use client";
 
+import { ProfileAvatar } from "@/components/profile/profile-avatar";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import type { NavProfile } from "@/components/site-nav-client";
@@ -57,7 +58,6 @@ export function AuthNavItem({
     );
   }
 
-  const label = profile?.initials ?? "...";
   const title = profile?.username
     ? `@${profile.username}`
     : profile?.email ?? "Perfil";
@@ -75,15 +75,12 @@ export function AuthNavItem({
       onClick={onNavigate}
       title={title}
     >
-      {profile?.avatarUrl ? (
-        <img
-          alt={title}
-          className="h-full w-full rounded-full object-cover"
-          src={profile.avatarUrl}
-        />
-      ) : (
-        label
-      )}
+      <ProfileAvatar
+        avatarUrl={profile?.avatarUrl}
+        decorative
+        initials={profile?.initials ?? ""}
+        size="nav"
+      />
     </Link>
   );
 }
