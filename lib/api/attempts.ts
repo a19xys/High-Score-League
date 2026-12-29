@@ -1,5 +1,6 @@
 import { createBearerAuthenticatedClient, createCookieAuthenticatedClient } from '@/lib/auth/request-client';
 import { Pool, type PoolClient } from 'pg';
+import { supportsAttemptClient } from './attempt-client';
 import { createHash, createPublicKey, randomUUID, verify } from 'node:crypto';
 
 let pool: Pool | undefined;
@@ -78,7 +79,8 @@ async function open(c: PoolClient, owner: string, data: RequestFields) {
   requireValue(uuid(request) && uuid(week), 'REQUEST');
   publicKey(pub);
   const rules = profiles.get(profile);
-  requireValue(rules && data.client === '0.3.2', 'PROFILE', 422);
+  requireValue(rules, 'PROFILE', 422);
+  requireValue(supportsAttemptClient(data.client), 'CLIENT_VERSION', 422);
   const {
     rows: [p],
   } = await c.query(
