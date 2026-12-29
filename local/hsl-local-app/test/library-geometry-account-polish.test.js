@@ -174,7 +174,7 @@ test("account-options uses the shared rounded blue interaction without layout sh
   assert.match(interaction, /var\(--surface-muted\)/);
   assert.doesNotMatch(interaction, /--error|#[a-f\d]{3,8}|width:|height:/i);
   assert.match(styles, /\.account-options-button:focus-visible\s*\{[\s\S]*?outline: 2px solid color-mix\(in srgb, var\(--circuit\)/);
-  assert.match(styles, /\.account-options-button span\s*\{[^}]*color: inherit/);
+  assert.match(styles, /\.account-options-button \.ui-icon\s*\{[^}]*color: inherit/);
   assert.match(tokens, /--control-radius: 8px/);
   assert.equal((tokens.match(/--circuit:/g) || []).length, 2);
   assert.match(header, /aria-label="Opciones de [^"]+" aria-expanded="[^"]+" title="Opciones de cuenta"/);

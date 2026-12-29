@@ -245,15 +245,15 @@ test("pack activo conserva current sin fingir disabled y los estados usan la aut
     ].map(({ className, label }) => [className, label]),
     [
       ["week-status--ready", "ACTIVA"],
-      ["week-status--warning", "INACTIVA"],
+      ["week-status--closed", "INACTIVA"],
       ["week-status--closed", "CERRADA"],
-      ["week-status--warning", "SIN VINCULAR"],
+      ["week-status--unknown", "SIN VINCULAR"],
       ["week-status--unknown", "SIN DATOS"],
       ["week-status--error", "ATENCIÓN"],
     ],
   );
   assert.match(styles, /\.pack-card__status \.week-status-badge\.week-status--ready\s*\{[^}]*var\(--state-success\)[^}]*var\(--state-success-bg\)[^}]*color: var\(--state-success\)/);
-  assert.match(styles, /\.pack-card__status \.week-status-badge\.week-status--closed\s*\{[^}]*var\(--state-warning-bg\)[^}]*color: var\(--state-warning\)/);
+  assert.match(styles, /\.pack-card__status \.week-status-badge\.week-status--closed,\s*\.pack-card__status \.week-status-badge\.week-status--unknown\s*\{[^}]*color: var\(--text-muted\)/);
   assert.match(styles, /\.pack-card__status \.week-status-badge\.week-status--unknown\s*\{[^}]*var\(--surface\)[^}]*color: var\(--text-muted\)/);
   assert.match(styles, /\.pack-card__status \.week-status-badge\.week-status--error\s*\{[^}]*var\(--state-error\)[^}]*var\(--state-error-bg\)[^}]*color: var\(--state-error\)/);
 });

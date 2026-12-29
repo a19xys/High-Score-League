@@ -37,7 +37,7 @@ test("BrowserWindow remata cuentas, sesion transitoria y detalle sin status lega
 
   for (const initials of ["RAF", "FUK", "AA", "HSL"]) {
     for (const [placement, fallback] of Object.entries(result.activeFallbacks[initials])) {
-      assert.equal(fallback.text, initials);
+      assert.equal(fallback.text, "");
       assert.ok(Math.abs(fallback.x) <= 0.5, `${initials} ${placement} x`);
       assert.ok(Math.abs(fallback.y) <= 0.5, `${initials} ${placement} y`);
       assert.ok(fallback.topInset > 0, `${initials} ${placement} top inset`);
@@ -52,10 +52,13 @@ test("BrowserWindow remata cuentas, sesion transitoria y detalle sin status lega
     const existing = result.existing[theme];
     assert.equal(existing.avatars.image.complete, true);
     assert.ok(existing.avatars.image.naturalWidth > 0);
-    assert.equal(existing.avatars.fallback, "RAF");
-    const measuredFallbacks = existing.avatars.fallbackCenters.filter((item) => ["RAF", "FUK", "AA", "HSL"].includes(item.text));
-    assert.deepEqual(new Set(measuredFallbacks.map((item) => item.text)), new Set(["RAF", "FUK", "AA", "HSL"]));
+    assert.equal(existing.avatars.fallback, "");
+    const measuredFallbacks = existing.avatars.fallbackCenters;
+    assert.equal(measuredFallbacks.length, 6);
     for (const fallback of measuredFallbacks) {
+      assert.equal(fallback.text, "");
+      assert.equal(fallback.color, theme === "dark" ? "rgb(255, 255, 255)" : "rgb(0, 0, 0)");
+      assert.equal(fallback.background, theme === "dark" ? "rgb(15, 23, 42)" : "rgb(226, 232, 240)");
       assert.ok(Math.abs(fallback.x) <= 0.5, `${theme} ${fallback.text} x`);
       assert.ok(Math.abs(fallback.y) <= 0.5, `${theme} ${fallback.text} y`);
       assert.ok(fallback.topInset > 0 && fallback.bottomInset > 0, `${theme} ${fallback.text} unclipped`);
@@ -105,7 +108,9 @@ test("BrowserWindow remata cuentas, sesion transitoria y detalle sin status lega
   assert.equal(result.replacement.forgotA, true);
   assert.equal(result.replacement.replacementActive, true);
   assert.match(result.replacement.activeTitle, /valid@example\.test/);
-  assert.equal(result.replacement.emptyUserVisible, false);
+  assert.equal(result.replacement.emptyUserVisible, true);
+  assert.equal(result.replacement.noSessionCopy, false);
+  assert.equal(result.brokenAvatarRecovered, true);
   assert.equal(result.replacement.sessionActionRequired, false);
   assert.equal(result.transientSession.deferred.accountRequiresLogin, false);
   assert.equal(result.transientSession.deferred.actionRequired, false);

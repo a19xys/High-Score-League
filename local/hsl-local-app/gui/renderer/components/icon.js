@@ -24,6 +24,7 @@ export const ICONS = Object.freeze({
   library: { fallback: "L", file: "library.svg" },
   logout: { fallback: ">", file: "logout.svg" },
   manual: { fallback: "M", file: "manual.svg" },
+  more: { fallback: "•••", file: "more.svg" },
   moon: { fallback: "M", file: "moon.svg" },
   password: { fallback: "*", file: "password.svg" },
   play: { fallback: ">", file: "play.svg" },

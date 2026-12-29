@@ -36,6 +36,8 @@ export function createScoreReader(store, read) {
   let generation = 0;
   let previousKey = null;
   let refreshedAt = 0;
+  let freshnessTimer;
+  const freshnessMs = 30_000;
   return async function refresh(reason) {
     const state = store.getState();
     const { data, connectivity, playerScores } = state;
@@ -47,9 +49,10 @@ export function createScoreReader(store, read) {
         : connectivity?.reachability !== "connected" ? "waiting" : "loading";
     const key = JSON.stringify([context, status, data?.queue?.lastSuccessAt]);
     if (key === previousKey && reason !== "retry"
-        && !(reason === "open" && Date.now() - refreshedAt > 30000)) return;
+        && !(reason === "open" && Date.now() - refreshedAt >= freshnessMs)) return;
     previousKey = key;
     const request = ++generation;
+    clearTimeout(freshnessTimer);
     refreshedAt = Date.now();
     const keep = status === "loading" && playerScores?.context === context && playerScores?.status === "ready";
     store.setState({ playerScores: keep ? { ...playerScores, refreshing: true } : { owner, status, context } });
@@ -62,7 +65,20 @@ export function createScoreReader(store, read) {
     }
     if (request !== generation || scoreContext(store.getState()) !== context) return;
     const ready = matchesRequest(result, data) && result.status === "ready" && Array.isArray(result.rows);
-    store.setState({ playerScores: ready ? { ...result, context } : { owner, context, status: "unavailable" } });
+    if (!ready) {
+      store.setState({ playerScores: { owner, context, status: "unavailable" } });
+      return;
+    }
+    refreshedAt = Date.now();
+    const snapshot = { ...result, context, checkedAt: refreshedAt };
+    store.setState({ playerScores: snapshot });
+    // Retire the success message without polling or discarding the history.
+    freshnessTimer = setTimeout(() => {
+      if (store.getState().playerScores === snapshot) {
+        store.setState({ playerScores: { ...snapshot, stale: true } });
+      }
+    }, freshnessMs);
+    freshnessTimer.unref?.();
   };
 }
 
@@ -165,8 +181,18 @@ export function scoreSummary(state, all = false) {
   // Score scales are specific to a game. Cross-game summaries only count activity.
   const top = all ? [] : [...confirmed].sort((a, b) => b.score - a.score).slice(0, 3);
   const games = all ? new Set(confirmed.map(row => row.gameId || row.rom || row.title)) : null;
+  const queueComplete = ["pending", "failed", "sent"].every(box =>
+    Array.isArray(queue[box]?.items) && !queue[box].unavailable &&
+    queue[box].items.length === queue.totals?.[box]);
+  const checked = status === "ready" && source.checkedAt && !source.refreshing &&
+    state.connectivity?.reachability === "connected" && (!all || archive?.status === "ready") &&
+    queueComplete && !queue.message && state.data.autoSync?.status === "idle" &&
+    (state.data.scope?.packKey || (all && !game));
+  const upToDate = Boolean(checked && !source.stale && confirmed.length &&
+    !rows.some(row => ["sent", "pending", "attention"].includes(row.kind)));
   return {
-    status, refreshing: Boolean(source?.refreshing), rows, details, unscored, top, best: top[0] || null, latest: confirmed[0],
+    status, refreshing: Boolean(source?.refreshing), checkedAt: source?.checkedAt, upToDate,
+    rows, details, unscored, top, best: top[0] || null, latest: confirmed[0],
     confirmed: confirmed.length, games: games?.size, archiveStatus: archive?.status,
     pending: rows.filter(row => row.kind === "pending").length,
     attention: rows.filter(row => row.kind === "attention").length,

@@ -445,15 +445,16 @@ export function renderLibraryHeading(state) {
       <div class="panel-heading compact">
         <div class="library-title-row">
           <h2 class="library-heading-title">
-            ${renderIcon("library", { className: "library-heading-icon library-title-icon" })}
-            <span>Biblioteca</span>
+            <button type="button" class="library-title-button" data-action="open-pack-directory"
+              aria-label="Biblioteca · Abrir carpeta de packs" title="${escapeHtml(openFolder.reason || "Abrir carpeta de packs")}"
+              ${!openFolder.available && openFolder.reason ? `aria-describedby="${openFolder.reasonId}"` : ""} ${!openFolder.available ? "disabled" : ""}>
+              ${renderIcon("library", { className: "library-heading-icon library-title-icon" })}
+              <span>Biblioteca</span>
+            </button>
           </h2>
           <div class="library-heading-actions">
             <button type="button" class="library-heading-button" data-action="import-pack" aria-label="Importar pack" title="Importar pack" ${actions.importPack.available ? "" : "disabled"}>
               ${renderIcon("add", { className: "library-heading-icon" })}
-            </button>
-            <button class="library-heading-button library-open-folder-button" type="button" data-action="open-pack-directory" ${openFolder.available ? "" : "disabled"} aria-label="Abrir carpeta de packs" title="${escapeHtml(openFolder.reason || "Abrir carpeta de packs")}" ${!openFolder.available && openFolder.reason ? `aria-describedby="${openFolder.reasonId}" aria-disabled="true"` : ""}>
-              ${renderIcon("folder", { className: "library-heading-icon library-open-folder-icon" })}
             </button>
             <button class="library-heading-button library-refresh-button ${rescanning ? "library-heading-button--spinning" : ""}" type="button" data-action="rescan-pack-directory" ${rescan.available ? "" : "disabled"} aria-label="Reescanear biblioteca" title="${escapeHtml(rescan.reason || "Reescanear biblioteca")}" aria-busy="${rescanning ? "true" : "false"}" ${!rescan.available && rescan.reason ? `aria-describedby="${rescan.reasonId}" aria-disabled="true"` : ""}>
               ${renderIcon("refresh", { className: "library-heading-icon library-refresh-icon" })}

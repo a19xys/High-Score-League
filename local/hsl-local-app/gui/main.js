@@ -1,7 +1,7 @@
 const path = require("node:path");
 const fs = require("node:fs");
 const { pathToFileURL } = require("node:url");
-const { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, net, powerMonitor, safeStorage, session, shell } = require("electron");
+const { app, BrowserWindow, WebContentsView, dialog, ipcMain, Menu, nativeTheme, net, powerMonitor, safeStorage, session, shell } = require("electron");
 const service = require("./launcher-service");
 const { createManualReader } = require("./manual-reader");
 const { applyLibraryLocationCandidate, showLibraryLocationDialog } = require("./library-location-dialog");
@@ -1271,7 +1271,9 @@ function registerIpc() {
     };
   });
   const openLocalManual = createManualReader({
-    BrowserWindow, session, getParent: () => mainWindow,
+    BrowserWindow, WebContentsView, session, getParent: () => mainWindow,
+    chrome: nativeWindowChromeOptions(process.platform, "dark"),
+    titleHeight: NATIVE_TITLE_BAR_HEIGHT,
     openExternalFile: filePath => shell.openPath(filePath),
   });
   registerLauncherStateHandler("launcher:open-manual", () => service.openPackManual({

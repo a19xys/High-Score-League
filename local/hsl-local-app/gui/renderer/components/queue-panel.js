@@ -63,7 +63,8 @@ function renderRecord(model, { all = false, drawer = false } = {}) {
   </div>`;
 }
 
-function renderCounts({ pending, attention, refreshing, archiveStatus }, queue, issues = false, drawer = false) {
+function renderCounts(model, queue, issues = false, drawer = false) {
+  const { pending, attention, refreshing, archiveStatus, checkedAt, upToDate } = model;
   const items = [];
   if (pending) items.push(`${pending} ${pending === 1 ? "pendiente" : "pendientes"} de sincronización`);
   if (refreshing && drawer) items.unshift("Actualizando…");
@@ -71,6 +72,11 @@ function renderCounts({ pending, attention, refreshing, archiveStatus }, queue, 
   if (archiveStatus === "error" || ["pending", "failed", "sent"].some(box => queue?.[box]?.unavailable)) {
     items.push("No se pudo leer parte de la actividad local");
   } else if (queue?.message && !attention) items.push("Revisa la actividad de este equipo");
+  if (!items.length && !attention && !refreshing && model.status === "ready") {
+    if (upToDate) items.push("Todas tus puntuaciones están al día.");
+    else if (model.rows.some(row => row.kind === "sent")) items.push("Falta confirmar la validez de una o más partidas.");
+    else if (checkedAt && model.rows.length) items.push("Última consulta · " + dateText(checkedAt));
+  }
   const link = issues ? "Volver al historial" : attention && `Ver ${attention} ${attention === 1 ? "incidencia" : "incidencias"}`;
   return `<div class="score-updates">
     <span role="status">${items.join(" · ")}</span>
@@ -135,7 +141,8 @@ export function renderActivityDrawer(state) {
   const rows = issues ? model.rows.filter(row => row.kind === "attention") : model.rows;
   const blocked = model.refreshing || status === "loading" || model.archiveStatus === "loading";
   const limit = state.scoreLimit || 30;
-  const context = [game?.displayName, game?.seasonName, game?.weekNumber && `Semana ${game.weekNumber}`].filter(Boolean).join(" · ");
+  const title = all ? "Actividad oficial" : game.displayName || "Este juego";
+  const competition = !all && [game.seasonName, game.weekNumber && `Semana ${game.weekNumber}`].filter(Boolean).join(" · ");
   return `
     <section class="activity-drawer">
       <div class="score-heading">
@@ -148,7 +155,10 @@ export function renderActivityDrawer(state) {
         </button>
       </div>
       <div class="score-card">
-        <h3>${all ? "Actividad oficial" : escapeHtml(context)}</h3>
+        <div class="score-context">
+          <h3 title="${escapeHtml(title)}">${escapeHtml(title)}</h3>
+          ${competition ? `<span>${escapeHtml(competition)}</span>` : ""}
+        </div>
         <div class="score-record">${renderRecord(model, { all, drawer: true })}</div>
         ${renderCounts(model, queue, issues, true)}
       </div>

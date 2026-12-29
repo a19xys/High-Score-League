@@ -326,10 +326,11 @@ test("Biblioteca es encabezado y Abrir/Reescanear comparten la autoridad de acci
   const controls = renderLibraryControls(state(false), []);
 
   assert.match(availableHeading, /<h2 class="library-heading-title">[\s\S]*Biblioteca[\s\S]*<\/h2>/);
-  assert.match(availableHeading, /data-action="open-pack-directory"[^>]*aria-label="Abrir carpeta de packs"/);
+  assert.match(availableHeading, /data-action="open-pack-directory"[^>]*aria-label="Biblioteca · Abrir carpeta de packs"/);
   assert.match(availableHeading, /data-action="rescan-pack-directory"[^>]*aria-label="Reescanear biblioteca"/);
   assert.doesNotMatch(availableHeading, /library-open-control/);
-  assert.doesNotMatch(availableHeading.match(/<h2[\s\S]*?<\/h2>/)?.[0] || "", /data-action|<button/);
+  assert.match(availableHeading.match(/<h2[\s\S]*?<\/h2>/)?.[0] || "", /<button[^>]+data-action="open-pack-directory"[\s\S]*library-title-icon[\s\S]*Biblioteca<\/span>[\s\S]*<\/button>/);
+  assert.equal(availableHeading.match(/data-action="open-pack-directory"/g).length, 1);
   assert.doesNotMatch(availableHeading.match(/data-action="open-pack-directory"[^>]*>/)?.[0] || "", /disabled/);
   assert.match(unavailableHeading.match(/data-action="open-pack-directory"[^>]*>/)?.[0] || "", /disabled/);
   assert.match(unavailableHeading.match(/data-action="rescan-pack-directory"[^>]*>/)?.[0] || "", /disabled/);

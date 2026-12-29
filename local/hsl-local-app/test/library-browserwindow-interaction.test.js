@@ -362,9 +362,9 @@ test("BrowserWindow preserves every library frame and keeps the final visual con
     }
     assert.deepEqual(theme.selectedBadge.active, theme.selectedBadge.other);
     assert.equal(theme.badges.ACTIVA.color, theme.semanticColors.success);
-    assert.equal(theme.badges.INACTIVA.color, theme.semanticColors.warning);
-    assert.equal(theme.badges.CERRADA.color, theme.semanticColors.warning);
-    assert.equal(theme.badges["SIN VINCULAR"].color, theme.semanticColors.warning);
+    assert.equal(theme.badges.INACTIVA.color, theme.semanticColors.textMuted);
+    assert.equal(theme.badges.CERRADA.color, theme.semanticColors.textMuted);
+    assert.equal(theme.badges["SIN VINCULAR"].color, theme.semanticColors.textMuted);
     assert.equal(theme.badges["SIN DATOS"].color, theme.semanticColors.textMuted);
     assert.equal(theme.badges["ATENCIÓN"].color, theme.semanticColors.error);
     assert.notEqual(theme.badges.ACTIVA.background, theme.badges.INACTIVA.background);

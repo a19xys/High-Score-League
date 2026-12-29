@@ -62,11 +62,8 @@ export function renderAccountAvatar(account, className = "") {
   const localUrl = typeof account?.avatarLocalUrl === "string" && account.avatarLocalUrl.startsWith("file:///")
     ? account.avatarLocalUrl
     : null;
-  const initials = account?.initials || initialsFromValue(account?.email || account?.userId);
-  const emptyClass = localUrl || initials ? "" : " account-mini-avatar--empty account-mini-avatar--empty-user";
-  const fallback = initials
-    ? `<span class="account-mini-avatar__initials">${escapeHtml(initials)}</span>`
-    : renderIcon("user", { className: "account-icon", size: "sm" });
+  const emptyClass = localUrl ? "" : " account-mini-avatar--empty account-mini-avatar--empty-user";
+  const fallback = renderIcon("user", { className: "account-icon", size: "sm", fallback: "" });
   const image = localUrl
     ? `<img class="account-mini-avatar__image" src="${escapeHtml(localUrl)}" alt="">`
     : "";
@@ -104,7 +101,7 @@ function renderKnownAccount(account, disabled, switchAction, state) {
   const optionsButton = `
     <button class="account-options-button" type="button" data-action="account-options" data-user-id="${id}"
       aria-label="Opciones de ${label}" aria-expanded="${expanded}" title="Opciones de cuenta" ${disabled}>
-      <span aria-hidden="true">•••</span>
+      ${renderIcon("more", { size: "sm" })}
     </button>
     ${expanded ? `<div class="account-options" role="group" aria-label="Opciones de ${label}">
       ${account.isActive && state.data.session?.hasSession

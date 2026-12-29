@@ -1580,7 +1580,7 @@ async function openPackContent(target, options = {}) {
   }
 
   if (target.kind === "local") {
-    const result = await options.openPathImpl(target.path, options.packRoot);
+    const result = await options.openPathImpl(target.path, options.packRoot, options.gameTitle);
 
     if (typeof result === "string" && result.trim() !== "") {
       return {
@@ -1611,6 +1611,7 @@ async function openPackManual(options = {}) {
   const result = await openPackContent(target, {
     ...options,
     packRoot: config.pack?.packRoot,
+    gameTitle: config.pack?.metadata?.title || config.pack?.title,
     externalLine: "Manual abierto en el navegador.",
     externalSummary: "Manual abierto.",
     localLine: "Manual local abierto.",

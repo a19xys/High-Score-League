@@ -70,10 +70,10 @@ test("play hover changes its surface without moving or over-brightening the acti
 test("light account rows keep distinct idle, hover and active surfaces", async () => {
   const styles = await fsp.readFile(path.join(rendererRoot, "styles", "app.css"), "utf8");
   const innerButton = styles.match(/\.account-row__button:hover,[\s\S]*?\.account-row__button:focus-visible\s*\{[^}]*\}/)?.[0] || "";
-  const sharedHover = styles.match(/\.account-row--active \.account-row__surface,[\s\S]*?\.account-row:not\(\.account-row--active\) \.account-row__surface:hover\s*\{[^}]*\}/)?.[0] || "";
+  const sharedHover = styles.match(/\.account-row \.account-row__surface:hover\s*\{[^}]*\}/)?.[0] || "";
   const lightIdle = styles.match(/html:not\(\[data-theme="dark"\]\) \.account-row__surface\s*\{[^}]*\}/)?.[0] || "";
   const lightActive = styles.match(/html:not\(\[data-theme="dark"\]\) \.account-row--active \.account-row__surface\s*\{[^}]*\}/)?.[0] || "";
-  const lightHover = styles.match(/html:not\(\[data-theme="dark"\]\) \.account-row:not\(\.account-row--active\) \.account-row__surface:hover,[\s\S]*?\{[^}]*\}/)?.[0] || "";
+  const lightHover = styles.match(/html:not\(\[data-theme="dark"\]\) \.account-row \.account-row__surface:hover,[\s\S]*?\{[^}]*\}/)?.[0] || "";
 
   assert.match(sharedHover, /var\(--circuit\) 26%/);
   assert.match(sharedHover, /var\(--circuit\) 8%/);
@@ -82,8 +82,8 @@ test("light account rows keep distinct idle, hover and active surfaces", async (
   assert.match(innerButton, /outline: none/);
   assert.match(lightIdle, /border-color: var\(--border-soft\)/);
   assert.match(lightIdle, /background: var\(--surface-subtle\)/);
-  assert.match(lightActive, /var\(--circuit\) 30%/);
-  assert.match(lightActive, /var\(--circuit\) 7%/);
+  assert.match(lightActive, /var\(--circuit\) 21%/);
+  assert.match(lightActive, /var\(--circuit\) 4%/);
   assert.match(lightHover, /var\(--circuit\) 44%/);
   assert.match(lightHover, /var\(--circuit\) 12%/);
   assert.notEqual(lightHover, lightActive);

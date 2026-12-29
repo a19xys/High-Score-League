@@ -146,6 +146,40 @@ test("separate native buttons, weekly header, safe names and a dedicated account
   assert.match(form, /Volver/);
 });
 
+test("sync feedback requires a verified scope, recent official result, completed archive and readable queue", async () => {
+  const { scoreContext } = await import("../gui/renderer/player-scores.js");
+  const { renderActivityDrawer, renderActivitySummaryCard } = await import("../gui/renderer/components/queue-panel.js");
+  const data = player();
+  data.game.seasonName = "Temporada de prueba";
+  data.scope = { packKey: "pack" };
+  data.queue = { pending: { items: [] }, failed: { items: [] }, sent: { items: [] },
+    totals: { pending: 0, failed: 0, sent: 0 } };
+  data.autoSync = { status: "idle" };
+  const state = { data, connectivity: { reachability: "connected" } };
+  const snapshot = { ...scores(data, 0), context: scoreContext(state), checkedAt: Date.now() };
+  const ok = /Todas tus puntuaciones están al día/;
+  for (const change of [{ status: "loading" }, { status: "offline" }, { status: "unavailable" },
+    { checkedAt: null }, { rows: [] }, { stale: true }, { refreshing: true }]) {
+    state.playerScores = { ...snapshot, ...change };
+    assert.doesNotMatch(renderActivitySummaryCard(state) + renderActivityDrawer(state), ok);
+  }
+  state.playerScores = snapshot;
+  assert.match(renderActivitySummaryCard(state), ok);
+  assert.match(renderActivityDrawer(state), /Juego de prueba<\/h3>\s*<span>Temporada de prueba · Semana 1<\/span>/);
+  const all = { ...state, allScores: true };
+  assert.doesNotMatch(renderActivityDrawer(all), ok);
+  all.archivedScores = { context: snapshot.context, owner: "owner", archives: [], status: "ready" };
+  assert.match(renderActivityDrawer(all), ok);
+  data.queue.failed.unavailable = true;
+  assert.doesNotMatch(renderActivityDrawer(state), ok);
+  data.queue.failed.unavailable = false;
+  data.queue.totals.pending = 1;
+  assert.doesNotMatch(renderActivityDrawer(state), ok);
+  data.queue.pending.items.push({ box: "pending", weekId: "week", score: 7 });
+  assert.match(renderActivityDrawer(state), /1 pendiente de sincronización/);
+  assert.doesNotMatch(renderActivityDrawer(state), ok);
+});
+
 test("official packaged ranking ignores developer overrides, local QA remains independent", () => {
   const productConfig = require("../electron-builder.config.cjs").extraMetadata.hslProduct;
   const environment = { HSL_ORIGIN: "http://localhost:3000" };
@@ -176,27 +210,50 @@ test("PDF reuses its window, restores from minimized, isolates content and permi
       windows.push(this);
     }
     removeMenu() {}
-    async loadURL(url) { this.url = url; }
+    contentView = { addChildView: view => { this.view = view; } };
+    getContentSize() { return [920, 800]; }
+    async loadFile(file, options) { this.caption = options.query.title; }
     isMinimized() { return true; }
     restore() { this.restored = true; }
     show() {}
     focus() { this.focused = true; }
     isDestroyed() { return false; }
   }
-  const open = createManualReader({ BrowserWindow: Reader, getParent: () => null,
+  class Pdf {
+    constructor(options) {
+      this.options = options;
+      this.webContents = Object.assign(new EventEmitter(), {
+        setWindowOpenHandler: fn => { this.canOpen = fn; },
+        loadURL: async url => { this.url = url; },
+        isDestroyed: () => false, focus() {}, close: () => { this.closed = true; },
+      });
+    }
+    setBackgroundColor(color) { this.background = color; }
+    setBounds(bounds) { this.bounds = bounds; }
+  }
+  const open = createManualReader({ BrowserWindow: Reader, WebContentsView: Pdf, titleHeight: 32, getParent: () => null,
     session: { fromPartition: () => partition }, openExternalFile: () => "external" });
-  await Promise.all([open(file, dir), open(file, dir)]);
+  await Promise.all([open(file, dir, "Liga & Juego"), open(file, dir, "Liga & Juego")]);
   assert.equal(windows.length, 1);
   assert.ok(windows[0].restored && windows[0].focused);
   assert.equal(windows[0].options.webPreferences.sandbox, true);
   assert.equal(windows[0].options.webPreferences.preload, undefined);
   assert.deepEqual(windows[0].canOpen(), { action: "deny" });
+  assert.equal(windows[0].caption, "High Score League · Liga & Juego (Manual)");
+  const pdf = windows[0].view;
+  assert.equal(pdf.options.webPreferences.session, partition);
+  assert.equal(pdf.options.webPreferences.sandbox, true);
+  assert.equal(pdf.options.webPreferences.preload, undefined);
+  assert.equal(pdf.options.webPreferences.nodeIntegration, false);
+  assert.deepEqual(pdf.bounds, { x: 0, y: 32, width: 920, height: 768 });
+  assert.deepEqual(pdf.canOpen(), { action: "deny" });
   const blocked = url => { let value; partition.check({ url }, response => { value = response.cancel; }); return value; };
   assert.equal(blocked("https://example.test"), true);
   assert.equal(blocked("file:///private.txt"), true);
-  assert.equal(blocked(windows[0].url), false);
+  assert.equal(blocked(pdf.url), false);
   windows[0].emit("closed");
-  assert.equal(blocked(windows[0].url), true);
+  assert.ok(pdf.closed);
+  assert.equal(blocked(pdf.url), true);
   await open(file, dir);
   assert.equal(windows.length, 2);
   assert.equal(await open("manual.html", dir), "external");

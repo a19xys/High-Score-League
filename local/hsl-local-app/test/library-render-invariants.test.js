@@ -205,13 +205,13 @@ test("a transient five-to-four catalog is an exact structural topology change", 
 test("shared status authority incrementally synchronizes badges and beacons", async () => {
   const { syncLibraryPackCardState } = await import(moduleUrl("library-card-sync.js"));
   const cases = [
-    [pack({ requiresCleanInstall: true }), "REINSTALAR", "week-status--warning", "warning", "Para competir, vuelve a instalar el juego en una biblioteca nueva o vacía. Esta copia se conservará."],
+    [pack({ requiresCleanInstall: true }), "REINSTALAR", "week-status--error", "error", "Para competir, vuelve a instalar el juego en una biblioteca nueva o vacía. Esta copia se conservará."],
     [pack({ revisionStatus: "outdated" }), "ACTUALIZAR", "week-status--warning", "warning", "Puedes practicar. Actualiza el pack para competir."],
     [pack({ status: "error" }), "ATENCIÓN", "week-status--error", "error", "Este pack está incompleto o no es válido."],
     [pack({ weekCapability: { publicState: "active" } }), "ACTIVA", "week-status--ready", "success", "La semana competitiva está activa."],
-    [pack({ weekCapability: { publicState: "inactive" } }), "INACTIVA", "week-status--warning", "warning", "La semana competitiva todavía no está activa."],
-    [pack({ weekCapability: { publicState: "closed" } }), "CERRADA", "week-status--closed", "warning", "La semana competitiva está cerrada."],
-    [pack({ weekCapability: null, weekId: null }), "SIN VINCULAR", "week-status--warning", "warning", "El pack no está vinculado a una semana pública."],
+    [pack({ weekCapability: { publicState: "inactive" } }), "INACTIVA", "week-status--closed", "neutral", "La semana competitiva todavía no está activa."],
+    [pack({ weekCapability: { publicState: "closed" } }), "CERRADA", "week-status--closed", "neutral", "La semana competitiva está cerrada."],
+    [pack({ weekCapability: null, weekId: null }), "SIN VINCULAR", "week-status--unknown", "neutral", "El pack no está vinculado a una semana pública."],
     [pack({ weekCapability: { publicState: "unknown" } }), "SIN DATOS", "week-status--unknown", "neutral", "Todavía no se ha confirmado el estado de la semana."],
   ];
 

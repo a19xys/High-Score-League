@@ -1,7 +1,7 @@
 const STATUS_PRESENTATIONS = Object.freeze({
   clean: Object.freeze({
-    className: "week-status--warning",
-    signalTone: "warning",
+    className: "week-status--error",
+    signalTone: "error",
     label: "REINSTALAR",
     title: "Para competir, vuelve a instalar el juego en una biblioteca nueva o vacía. Esta copia se conservará.",
   }),
@@ -19,7 +19,7 @@ const STATUS_PRESENTATIONS = Object.freeze({
   }),
   closed: Object.freeze({
     className: "week-status--closed",
-    signalTone: "warning",
+    signalTone: "neutral",
     label: "CERRADA",
     title: "La semana competitiva está cerrada.",
   }),
@@ -30,14 +30,14 @@ const STATUS_PRESENTATIONS = Object.freeze({
     title: "Este pack está incompleto o no es válido.",
   }),
   inactive: Object.freeze({
-    className: "week-status--warning",
-    signalTone: "warning",
+    className: "week-status--closed",
+    signalTone: "neutral",
     label: "INACTIVA",
     title: "La semana competitiva todavía no está activa.",
   }),
   unlinked: Object.freeze({
-    className: "week-status--warning",
-    signalTone: "warning",
+    className: "week-status--unknown",
+    signalTone: "neutral",
     label: "SIN VINCULAR",
     title: "El pack no está vinculado a una semana pública.",
   }),

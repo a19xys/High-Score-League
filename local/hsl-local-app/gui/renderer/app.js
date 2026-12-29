@@ -2262,6 +2262,11 @@ function bindActions() {
   }, true);
 
   root.addEventListener("error", (event) => {
+    if (event.target instanceof HTMLImageElement && event.target.matches(".account-mini-avatar__image")) {
+      event.target.parentElement?.classList.add("account-mini-avatar--empty", "account-mini-avatar--empty-user");
+      event.target.remove();
+      return;
+    }
     const iconImage = event.target instanceof Element ? event.target.closest("[data-hsl-icon-image]") : null;
     if (iconImage) markIconMissing(iconImage.closest("[data-icon]")?.dataset.icon || "info", iconImage);
     const visualAsset = event.target instanceof Element ? event.target.closest("[data-visual-asset]") : null;

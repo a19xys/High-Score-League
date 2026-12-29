@@ -474,7 +474,7 @@ test("renderer pack library renders seasons, views, filters and empty states", a
   assert.equal(/data-action="import-pack-zip"|data-action="import-pack-folder"/.test(libraryPanel), false);
   assert.equal(/Importar ZIP|Importar carpeta/.test(libraryPanel), false);
   assert.match(libraryPanel, /data-action="choose-pack-directory"[\s\S]*data-action="toggle-library-filters"/);
-  assert.match(libraryPanel, /library-heading-title[\s\S]*library-heading-actions[\s\S]*data-action="open-pack-directory"[\s\S]*data-action="rescan-pack-directory"/);
+  assert.match(libraryPanel, /library-heading-title[\s\S]*data-action="open-pack-directory"[\s\S]*library-heading-actions[\s\S]*data-action="rescan-pack-directory"/);
   assert.match(libraryPanel, /renderIcon\("library"/);
   assert.match(libraryPanel, /renderIcon\("refresh"/);
   assert.match(libraryPanel, /library-refresh-button/);
@@ -625,7 +625,7 @@ test("renderer pack library renders seasons, views, filters and empty states", a
   assert.match(styles, /\.library-count-pill/);
   assert.match(styles, /\.library-panel[\s\S]*gap: 8px/);
   assert.match(styles, /\.library-panel \.panel-heading[\s\S]*margin-bottom: 0/);
-  assert.match(styles, /\.library-control-row--primary[\s\S]*grid-template-columns: minmax\(0, 1fr\) minmax\(0, 1fr\)/);
+  assert.match(styles, /\.library-control-row--primary\s*\{[^}]*grid-template-columns: minmax\(max-content, 1fr\) minmax\(max-content, 1fr\)/);
   assert.match(styles, /\.library-filter-card/);
   assert.match(styles, /\.library-filter-card[\s\S]*padding: 8px/);
   assert.match(styles, /\.library-search input,\s*\n\.library-filters select,\s*\n\.library-sort select,\s*\n\.library-sort-direction-button,\s*\n\.library-favorite-filter-button[\s\S]*min-height: 35px/);
@@ -2178,7 +2178,7 @@ test("pack directory actions are exposed without legacy location UI", async () =
   assert.match(libraryPanel, /data-action="import-pack"/);
   assert.doesNotMatch(header, /data-action="show-settings"/);
   assert.match(libraryPanel, /data-action="choose-pack-directory"/);
-  assert.match(libraryPanel, /<h2 class="library-heading-title">[\s\S]*Biblioteca[\s\S]*<\/h2>[\s\S]*data-action="open-pack-directory"[\s\S]*data-action="rescan-pack-directory"/);
+  assert.match(libraryPanel, /<h2 class="library-heading-title">[\s\S]*data-action="open-pack-directory"[\s\S]*Biblioteca[\s\S]*<\/button>[\s\S]*<\/h2>[\s\S]*data-action="rescan-pack-directory"/);
   assert.equal(/<span>Reescanear<\/span>|<span>Abrir carpeta<\/span>/.test(libraryPanel), false);
   assert.match(devTools, /Biblioteca de packs/);
   assert.match(devTools, /data-action="choose-pack-directory"/);

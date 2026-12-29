@@ -6,7 +6,7 @@ const { pathToFileURL } = require("node:url");
 
 const rendererRoot = path.join(__dirname, "..", "gui", "renderer");
 
-test("avatar central usa imagen local, luego iniciales y finalmente icono", async () => {
+test("avatar muestra la foto local o la silueta, sin iniciales superpuestas", async () => {
   const { renderAccountAvatar } = await import(pathToFileURL(path.join(rendererRoot, "components", "header.js")).href);
   const local = renderAccountAvatar({ avatarLocalUrl: "file:///C:/cache/avatar.webp", initials: "AA" });
   const initials = renderAccountAvatar({ avatarLocalUrl: null, initials: "BB" });
@@ -14,11 +14,14 @@ test("avatar central usa imagen local, luego iniciales y finalmente icono", asyn
   const rejectedRemote = renderAccountAvatar({ avatarLocalUrl: "https://remote.example/avatar.webp", initials: "CC" });
   assert.match(local, /account-mini-avatar__image/);
   assert.match(local, /src="file:\/\/\/C:\/cache\/avatar.webp"/);
-  assert.match(local, /account-mini-avatar__initials">AA</);
-  assert.match(initials, /account-mini-avatar__initials">BB</);
-  assert.doesNotMatch(initials, /<img/);
-  assert.match(fallback, /data-icon="user"/);
-  assert.match(rejectedRemote, /account-mini-avatar__initials">CC</);
+  for (const html of [local, initials, fallback, rejectedRemote]) {
+    assert.match(html, /data-icon="user"/);
+    assert.doesNotMatch(html, /__initials|>AA<|>BB<|>CC</);
+  }
+  for (const html of [initials, fallback, rejectedRemote]) {
+    assert.match(html, /account-mini-avatar--empty-user/);
+    assert.doesNotMatch(html, /account-mini-avatar__image/);
+  }
   assert.doesNotMatch(rejectedRemote, /remote\.example/);
 });
 
@@ -96,7 +99,7 @@ test("cuenta usa una sola superficie visual y conserva dos botones semanticos", 
   assert.match(html, /<button class="account-row__button"[^>]*data-action="switch-account"/);
   assert.match(html, /<button class="account-options-button"[^>]*data-action="account-options"/);
   assert.match(styles, /\.account-row__button:hover,[\s\S]*?background: transparent/);
-  assert.match(styles, /\.account-row:not\(\.account-row--active\) \.account-row__surface:hover\s*\{[\s\S]*?background:/);
+  assert.match(styles, /\.account-row \.account-row__surface:hover\s*\{[\s\S]*?background:/);
   assert.match(styles, /\.account-row__surface:focus-within\s*\{[\s\S]*?outline:/);
   assert.match(styles, /\.account-row--active \.account-row__email\s*\{\s*color: var\(--circuit\)/);
   assert.match(styles, /\.account-options-button:hover,[\s\S]*?background:/);

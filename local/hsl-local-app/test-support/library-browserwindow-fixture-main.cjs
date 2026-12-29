@@ -1831,15 +1831,15 @@ async function profileAccountSmoke(window) {
         source: document.querySelector('.account-row--active .account-mini-avatar__image')?.src || null,
       },
       fallback: document.querySelector('[data-action="switch-account"][data-user-id="valid"] .account-mini-avatar')?.textContent.trim(),
-      fallbackCenters: [...document.querySelectorAll('.account-mini-avatar__initials')].map((initials) => {
-        const avatarElement = initials.closest('.account-mini-avatar');
+      fallbackCenters: [...document.querySelectorAll('.account-row .account-mini-avatar--empty [data-icon="user"]')].map((icon) => {
+        const avatarElement = icon.closest('.account-mini-avatar');
         const avatar = avatarElement.getBoundingClientRect();
-        const content = initials.getBoundingClientRect();
+        const content = icon.getBoundingClientRect();
         return {
           background: getComputedStyle(avatarElement).backgroundColor,
           bottomInset: avatar.bottom - content.bottom,
-          lineHeight: getComputedStyle(initials).lineHeight,
-          text: initials.textContent.trim(),
+          color: getComputedStyle(icon).color,
+          text: avatarElement.textContent.trim(),
           topInset: content.top - avatar.top,
           x: (content.left + content.width / 2) - (avatar.left + avatar.width / 2),
           y: (content.top + content.height / 2) - (avatar.top + avatar.height / 2),
@@ -1894,10 +1894,18 @@ async function profileAccountSmoke(window) {
     };
   }
 
+  await window.webContents.executeJavaScript(`document.querySelector('[data-action="toggle-account-menu"] .account-mini-avatar__image').src = 'file:///missing-hsl-fixture-avatar.webp'`);
+  await waitFor(window, `document.querySelector('[data-action="toggle-account-menu"] .account-mini-avatar--empty [data-icon="user"]')`);
+  results.brokenAvatarRecovered = await window.webContents.executeJavaScript(`(() => {
+    const avatar = document.querySelector('[data-action="toggle-account-menu"] .account-mini-avatar');
+    return !avatar.querySelector('.account-mini-avatar__image') && !avatar.textContent.trim() &&
+      getComputedStyle(avatar.querySelector('.account-mini-avatar__fallback')).display !== 'none';
+  })()`);
+
   results.activeFallbacks = {};
   for (const [userId, initials] of [["valid", "RAF"], ["typography", "FUK"], ["aa", "AA"], ["hsl", "HSL"]]) {
     await window.webContents.executeJavaScript(`window.hslLauncher.setActiveFixtureAccount(${JSON.stringify(userId)})`);
-    await waitFor(window, `document.querySelector('[data-action="toggle-account-menu"] .account-mini-avatar__fallback')?.textContent.trim() === ${JSON.stringify(initials)}`);
+    await waitFor(window, `document.querySelector('[data-action="toggle-account-menu"] .account-mini-avatar--empty [data-icon="user"]') && document.querySelector('[data-action="toggle-account-menu"]').title.includes(${JSON.stringify(userId === "typography" ? "player.ygjpq" : userId)} + "@example.test")`);
     await window.webContents.executeJavaScript("document.querySelector('[data-action=\"toggle-account-menu\"]')?.click()");
     await waitFor(window, "document.querySelector('.account-menu__active .account-mini-avatar__fallback')");
     results.activeFallbacks[initials] = await window.webContents.executeJavaScript(`(() => Object.fromEntries([
@@ -1906,7 +1914,7 @@ async function profileAccountSmoke(window) {
       ['row', document.querySelector('.account-row--active .account-mini-avatar__fallback')],
     ].map(([name, fallback]) => {
       const avatar = fallback.closest('.account-mini-avatar').getBoundingClientRect();
-      const content = fallback.querySelector('.account-mini-avatar__initials').getBoundingClientRect();
+      const content = fallback.querySelector('[data-icon="user"]').getBoundingClientRect();
       return [name, {
         bottomInset: avatar.bottom - content.bottom,
         lineHeight: getComputedStyle(fallback).lineHeight,
@@ -2976,8 +2984,39 @@ async function playerScoresSmoke(window) {
       a.borderColor === b.borderColor && a.borderRadius === b.borderRadius;
   })()`);
   if (!await matchesPanel(".score-card", ".game-metadata-grid")) throw Error("La ficha no usa el estilo de los datos del juego");
+  const librarySizes = () => run(`[...document.querySelectorAll(".library-control-row--primary button")].map(btn => {
+    const { x, y, width, height } = btn.getBoundingClientRect();
+    return [x, y, width, height, btn.scrollWidth > btn.clientWidth + 1];
+  })`);
+  for (const width of [340, 380, 600]) {
+    await run(`(() => {
+      const resize = () => document.querySelector("[data-sidebar-resizer]");
+      const current = () => Number(resize().getAttribute("aria-valuenow"));
+      for (let step = 0; step < 16 && current() !== ${width}; step++) {
+        resize().dispatchEvent(new KeyboardEvent("keydown", {
+          key: current() > ${width} ? "ArrowLeft" : "ArrowRight", bubbles: true,
+        }));
+      }
+      if (current() !== ${width}) throw Error("Anchura de biblioteca inesperada: " + current());
+    })()`);
+    await waitForFrames(window, 2);
+    const before = await librarySizes();
+    await click("toggle-library-filters");
+    const opened = await librarySizes();
+    await click("toggle-library-filters");
+    if (before.length !== 2 || before.some(row => row[4]) ||
+        JSON.stringify(opened) !== JSON.stringify(before) || JSON.stringify(await librarySizes()) !== JSON.stringify(before)) {
+      throw Error("Los botones de biblioteca cambian de tamaño al filtrar a " + width + " px");
+    }
+  }
+  await run(`document.querySelector("[data-sidebar-resizer]").dispatchEvent(new KeyboardEvent("keydown", { key: "Home", bubbles: true }))`);
   await click("show-activity-details");
   await check("02-historial", "document.querySelectorAll('.score-row').length === 5 && document.querySelectorAll('.score-top li').length === 3");
+  if (!await run(`document.querySelector(".score-context h3").textContent === "Space Invaders" &&
+      getComputedStyle(document.querySelector(".modal-layer")).backdropFilter.includes("blur") &&
+      getComputedStyle(document.querySelector(".drawer-layer")).filter === "none"`)) {
+    throw Error("Título o desenfoque incorrecto en el historial");
+  }
   if (!await matchesPanel(".activity-drawer .score-card", ".score-row")) throw Error("Los récords no usan el estilo del historial");
   const focusStayedInside = await run(`(() => {
     const drawer = document.querySelector("[data-drawer]");
