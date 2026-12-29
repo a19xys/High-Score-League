@@ -15,6 +15,17 @@ const {
 
 const practiceConfig = require("../test-support/practice-config.cjs");
 
+test("only the Space Invaders r2 artwork defaults to zoom, respecting explicit choices", () => {
+  const { artworkDefaults } = require("../src/mame-arguments");
+  const config = packV2Config();
+  const pack = Object.assign(config.pack, { packId: "space-invaders-s1-w1-r2", gameId: "space-invaders" });
+  assert.equal(buildMameArgs(config, "invaders", "practice").args.filter(x => x === "-artwork_crop").length, 1);
+  assert.deepEqual(artworkDefaults(pack, "invaders", ["-noartwork_crop"]), []);
+  assert.deepEqual(artworkDefaults(pack, "pacman", []), []);
+  assert.deepEqual(artworkDefaults({ ...pack, packId: "other" }, "invaders", []), []);
+  assert.deepEqual(artworkDefaults({ ...pack, gameId: "other" }, "invaders", []), []);
+});
+
 test("neither config-only MAME nor unsupported packs can spawn", async () => {
   for (const mode of ["practice", "competition"]) {
     for (const pack of [undefined, { packVersion: 1, contract: { version: 2 } }, { packVersion: 2, errors: ["broken"] }]) {

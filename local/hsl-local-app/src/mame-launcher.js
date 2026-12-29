@@ -2,7 +2,7 @@ const { spawn } = require("node:child_process");
 const fs = require("node:fs");
 const path = require("node:path");
 const { getGameByRom } = require("./games");
-const { validatePackMameArguments } = require("./mame-arguments");
+const { artworkDefaults, validatePackMameArguments } = require("./mame-arguments");
 const {
   buildMameMutableArgs,
   ensureMameStateDirectories,
@@ -160,6 +160,7 @@ function buildMameArgs(config, rom, mode) {
 
   addDefaultLaunchArgs(args);
   addPackV2ResourceArgs(args, config, mode, mameRoot);
+  args.push(...artworkDefaults(config.pack, launch.rom, args));
   args.push(...buildMameMutableArgs(mutableDirectories, cfgDirectory));
 
   args.push("-noplugins");

@@ -1,6 +1,6 @@
 const path = require('node:path'),
   fs = require('node:fs/promises');
-const { validatePackMameArguments } = require('../mame-arguments');
+const { artworkDefaults, validatePackMameArguments } = require('../mame-arguments');
 const {
   buildCompetitionControllerProfile,
   COMPETITION_CONTROLLER_NAME,
@@ -90,6 +90,7 @@ async function prepareCopy({library, receipt, runtimeRoot, pluginRoot, rootPath,
     '-homepath',
     '.',
     ...visual,
+    ...artworkDefaults(pack, pack.rom, visual),
     '-throttle',
     '-speed',
     '1',

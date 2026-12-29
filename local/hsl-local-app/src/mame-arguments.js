@@ -152,7 +152,16 @@ function validatePackMameArguments(args, label = "mame.launchArgs", options = {}
   return normalizeVisualMameArguments(values);
 }
 
+// Player-facing default for the published r2 artwork. Leave the protected pack
+// and its manifest intact. Explicit practice options and stored MAME views win.
+function artworkDefaults(pack, rom, args) {
+  if (pack?.packId !== "space-invaders-s1-w1-r2" || pack.gameId !== "space-invaders" || rom !== "invaders") return [];
+  return args.some(arg => ["artworkcrop", "noartworkcrop", "artcrop", "noartcrop"].includes(normalizeMameOptionToken(arg)))
+    ? [] : ["-artwork_crop"];
+}
+
 module.exports = {
+  artworkDefaults,
   COMPETITION_RESERVED_MAME_ARGUMENTS,
   COMPETITION_PACK_ARGUMENT_SPECS,
   RESERVED_MAME_ARGUMENTS,
