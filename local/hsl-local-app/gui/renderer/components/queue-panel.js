@@ -32,7 +32,8 @@ function renderRecord(model, { all = false, drawer = false } = {}) {
       locked: "Inicia sesión para ver tus puntuaciones oficiales.",
       ready: all ? "Aún no tienes puntuaciones oficiales." : "Aún no tienes puntuaciones oficiales en esta competición.",
     }[status];
-    return `<p class="score-message" role="status">${message}</p>`;
+    const emptySummary = status === "ready" && !drawer;
+    return `<p class="score-message${emptySummary ? " score-message--empty" : ""}" role="status">${message}</p>`;
   }
 
   if (all) {
@@ -78,6 +79,7 @@ function renderCounts(model, queue, issues = false, drawer = false) {
     else if (checkedAt && model.rows.length) items.push("Última consulta · " + dateText(checkedAt));
   }
   const link = issues ? "Volver al historial" : attention && `Ver ${attention} ${attention === 1 ? "incidencia" : "incidencias"}`;
+  if (!drawer && model.status === "ready" && !model.latest && !items.length && !link) return "";
   return `<div class="score-updates">
     <span role="status">${items.join(" · ")}</span>
     ${link ? `<button class="activity-details-button" type="button" data-action="${issues ? "score-history" : "score-issues"}">${link}</button>` : ""}

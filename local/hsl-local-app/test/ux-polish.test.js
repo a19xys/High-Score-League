@@ -163,6 +163,10 @@ test("sync feedback requires a verified scope, recent official result, completed
     state.playerScores = { ...snapshot, ...change };
     assert.doesNotMatch(renderActivitySummaryCard(state) + renderActivityDrawer(state), ok);
   }
+  state.playerScores = { ...snapshot, rows: [] };
+  assert.match(renderActivitySummaryCard(state), /score-message--empty/);
+  assert.doesNotMatch(renderActivitySummaryCard(state), /score-updates/);
+  assert.doesNotMatch(renderActivityDrawer(state), /score-message--empty/);
   state.playerScores = snapshot;
   assert.match(renderActivitySummaryCard(state), ok);
   assert.match(renderActivityDrawer(state), /Juego de prueba<\/h3>\s*<span>Temporada de prueba · Semana 1<\/span>/);
@@ -178,6 +182,8 @@ test("sync feedback requires a verified scope, recent official result, completed
   data.queue.pending.items.push({ box: "pending", weekId: "week", score: 7 });
   assert.match(renderActivityDrawer(state), /1 pendiente de sincronización/);
   assert.doesNotMatch(renderActivityDrawer(state), ok);
+  state.playerScores = { ...snapshot, rows: [] };
+  assert.match(renderActivitySummaryCard(state), /1 pendiente de sincronización/);
 });
 
 test("official packaged ranking ignores developer overrides, local QA remains independent", () => {

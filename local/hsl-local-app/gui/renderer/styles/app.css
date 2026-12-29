@@ -7121,6 +7121,14 @@ html :is(.play-button, .app-dialog__button--primary):disabled {
   color: var(--text-muted);
 }
 .score-record { min-height: 72px; display: grid; align-items: center; }
+.activity-summary-card .score-record:has(.score-message--empty) { min-height: 38px; }
+.activity-summary-card .score-record .score-message--empty {
+  color: color-mix(in srgb, var(--text) 78%, var(--text-muted));
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 1.4;
+  text-wrap: pretty;
+}
 .score-skeleton { display: flex; gap: 16px; }
 .score-skeleton i {
   flex: 1;

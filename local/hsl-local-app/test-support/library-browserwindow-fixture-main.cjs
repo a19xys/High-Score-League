@@ -3066,6 +3066,13 @@ async function playerScoresSmoke(window) {
   await run("window.hslFixture.setScoreMode('empty')");
   await click("refresh-scores");
   await check("07-sin-marcas", "document.querySelector('.activity-drawer').innerText.includes('Aún no tienes')");
+  if (!await run(`(() => {
+    const card = document.querySelector(".activity-summary-card");
+    const message = card.querySelector(".score-message--empty");
+    return message && parseFloat(getComputedStyle(message).fontSize) >= 16 &&
+      !card.querySelector(".score-updates") && card.offsetHeight < 130 &&
+      !document.querySelector(".activity-drawer .score-message--empty");
+  })()`)) throw Error("El estado vacío compacto debe aplicarse solo a la ficha del juego");
   await click("close-overlay");
   await run("window.hslFixture.emitHeroStatus('error')");
   await run("document.querySelector('.game-scroll').scrollTop = 5000");
