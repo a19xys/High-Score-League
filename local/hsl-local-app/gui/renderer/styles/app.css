@@ -6214,14 +6214,25 @@ html:not([data-theme="dark"]) .badge-error {
   box-shadow: none;
 }
 
+.pack-card--icons {
+  --icon-corner-inset: 13px;
+}
+
+.pack-card--icons .favorite-slot,
+.pack-card--icons .pack-card__status--dot {
+  top: var(--icon-corner-inset);
+  width: 28px;
+  height: 28px;
+  place-items: center;
+}
+
 .pack-card--icons .favorite-slot {
-  top: 13px;
-  left: 13px;
+  left: var(--icon-corner-inset);
 }
 
 .pack-card--icons .pack-card__status--dot {
-  top: calc(13px + (28px - 11px) / 2);
-  right: 15px;
+  right: var(--icon-corner-inset);
+  place-content: center;
 }
 
 .pack-card--icons .pack-card__body {

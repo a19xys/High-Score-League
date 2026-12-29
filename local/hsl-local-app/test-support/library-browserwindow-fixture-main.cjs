@@ -2650,12 +2650,28 @@ async function alphaAwareLibrarySmoke(window) {
   const listDark = { cache: await cacheStats(), cards: await readCards() };
   await capture(window, "library-alpha-list-dark.png");
 
+  const checkIconAlignment = async () => {
+    const offsets = await window.webContents.executeJavaScript(`[...document.querySelectorAll(".pack-card--icons")].map(card => {
+      const star = card.querySelector(".favorite-slot").getBoundingClientRect();
+      const dot = card.querySelector(".pack-card__status-dot").getBoundingClientRect();
+      const box = card.getBoundingClientRect();
+      return {
+        vertical: star.y + star.height / 2 - dot.y - dot.height / 2,
+        inset: star.x - box.x + star.width / 2 - (box.right - dot.right + dot.width / 2),
+      };
+    })`);
+    if (!offsets.length || offsets.some(({ vertical, inset }) => Math.max(Math.abs(vertical), Math.abs(inset)) > 0.1)) {
+      throw Error("Punto y favorito desalineados en Iconos: " + JSON.stringify(offsets));
+    }
+  };
   await setView("icons");
+  await checkIconAlignment();
   const iconsDark = { cache: await cacheStats(), cards: await readCards() };
   await capture(window, "library-alpha-icons-dark.png");
 
   await window.webContents.executeJavaScript("document.documentElement.dataset.theme = 'light'");
   await waitForFrames(window, 2);
+  await checkIconAlignment();
   const iconsLight = { cache: await cacheStats(), cards: await readCards() };
   await capture(window, "library-alpha-icons-light.png");
 
