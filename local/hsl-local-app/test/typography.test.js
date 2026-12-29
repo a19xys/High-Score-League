@@ -5,21 +5,24 @@ const path = require("node:path");
 
 const repoRoot = path.join(__dirname, "..", "..", "..");
 
-test("web applies Manrope and Sora through next/font and global font variables", async () => {
+test("web applies local Manrope and Sora weights through Fontsource and global font variables", async () => {
   const [layout, globals, tailwind] = await Promise.all([
     fsp.readFile(path.join(repoRoot, "app", "layout.tsx"), "utf8"),
     fsp.readFile(path.join(repoRoot, "app", "globals.css"), "utf8"),
     fsp.readFile(path.join(repoRoot, "tailwind.config.ts"), "utf8"),
   ]);
 
-  assert.match(layout, /import \{ Manrope, Sora \} from "next\/font\/google"/);
-  assert.match(layout, /const manrope = Manrope\(/);
-  assert.match(layout, /const sora = Sora\(/);
-  assert.match(layout, /variable: "--font-sans"/);
-  assert.match(layout, /variable: "--font-title"/);
-  assert.match(layout, /weight: \["400", "500", "600", "700", "800"\]/);
-  assert.match(layout, /weight: \["400", "600", "700", "800"\]/);
-  assert.match(layout, /<body className=\{`\$\{manrope\.variable\} \$\{sora\.variable\}`\}>/);
+  const weights = { manrope: [400, 500, 600, 700, 800], sora: [400, 600, 700, 800] };
+  for (const [family, expected] of Object.entries(weights)) {
+    for (const weight of expected) {
+      const statement = `import "@fontsource/${family}/${weight}.css";`;
+      assert.ok(layout.includes(statement), statement);
+    }
+  }
+  assert.doesNotMatch(layout, /next\/font\/google/);
+  assert.match(layout, /import "\.\/globals\.css"/);
+  assert.match(globals, /--font-sans: "Manrope";/);
+  assert.match(globals, /--font-title: "Sora";/);
   assert.match(globals, /font-family: var\(--font-sans\), system-ui, sans-serif/);
   assert.match(globals, /font-family: var\(--font-title\), var\(--font-sans\), system-ui, sans-serif/);
   assert.match(globals, /--surface-elevated: #ffffff/);
