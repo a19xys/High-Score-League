@@ -3034,6 +3034,7 @@ async function playerScoresSmoke(window) {
     throw Error("Título o desenfoque incorrecto en el historial");
   }
   if (!await matchesPanel(".activity-drawer .score-card", ".score-row")) throw Error("Los récords no usan el estilo del historial");
+  await waitFor(window, 'document.querySelector(\'[data-action="refresh-scores"]:enabled\')');
   const focusStayedInside = await run(`(() => {
     const drawer = document.querySelector("[data-drawer]");
     drawer.querySelector("[data-overlay-initial-focus]").focus();
@@ -3041,6 +3042,18 @@ async function playerScoresSmoke(window) {
     return drawer.contains(document.activeElement) && document.activeElement.dataset.action === "refresh-scores" && !drawer.querySelector(".technical-details");
   })()`);
   if (!focusStayedInside) throw Error("El foco salió del historial");
+  const checkingBoth = `[...document.querySelectorAll('.score-updates')].filter(el =>
+    el.innerText.includes('Comprobando puntuaciones...')).length === 2`;
+  await click("refresh-scores");
+  if (!await run(checkingBoth + ' && document.querySelector(\'[data-action="refresh-scores"]\').disabled')) {
+    throw Error("La comprobación no bloquea la acción en las dos vistas");
+  }
+  await run("document.querySelector('[data-action=refresh-scores]').click()");
+  await waitFor(window, 'document.querySelector(\'[data-action="refresh-scores"]:enabled\')');
+  if (!await run(`(() => {
+    const labels = [...document.querySelectorAll('.score-updates')].map(el => el.innerText);
+    return labels.length === 2 && labels[0].startsWith('Última actualización: ') && labels[1].startsWith(labels[0]);
+  })()`)) throw Error("La ficha y el historial no muestran la misma actualización");
   await click("score-all");
   await check("03-todos", "document.querySelectorAll('.score-row').length === 7 && document.querySelector('.score-status--attention') && document.querySelector('.score-activity') && !document.querySelector('.score-top')");
   await click("score-issues");
@@ -3065,12 +3078,12 @@ async function playerScoresSmoke(window) {
   await check("06-no-disponible", "document.querySelector('.activity-drawer').innerText.includes('Reintentar')");
   await run("window.hslFixture.setScoreMode('empty')");
   await click("refresh-scores");
-  await check("07-sin-marcas", "document.querySelector('.activity-drawer').innerText.includes('Aún no tienes')");
+  await check("07-sin-marcas", "document.querySelector('.activity-drawer').innerText.includes('Aún no tienes') && document.querySelector('.activity-summary-card').innerText.includes('Última actualización:')");
   if (!await run(`(() => {
     const card = document.querySelector(".activity-summary-card");
     const message = card.querySelector(".score-message--empty");
     return message && parseFloat(getComputedStyle(message).fontSize) >= 16 &&
-      !card.querySelector(".score-updates") && card.offsetHeight < 130 &&
+      card.querySelector(".score-updates") && card.offsetHeight < 130 &&
       !document.querySelector(".activity-drawer .score-message--empty");
   })()`)) throw Error("El estado vacío compacto debe aplicarse solo a la ficha del juego");
   await click("close-overlay");

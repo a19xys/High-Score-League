@@ -152,44 +152,34 @@ test("separate native buttons, weekly header, safe names and a dedicated account
   assert.match(form, /Volver/);
 });
 
-test("sync feedback requires a verified scope, recent official result, completed archive and readable queue", async () => {
+test("both score views use the last successful check even when empty, keeping local incidents separate", async () => {
   const { scoreContext } = await import("../gui/renderer/player-scores.js");
   const { renderActivityDrawer, renderActivitySummaryCard } = await import("../gui/renderer/components/queue-panel.js");
   const data = player();
   data.game.seasonName = "Temporada de prueba";
-  data.scope = { packKey: "pack" };
-  data.queue = { pending: { items: [] }, failed: { items: [] }, sent: { items: [] },
-    totals: { pending: 0, failed: 0, sent: 0 } };
-  data.autoSync = { status: "idle" };
   const state = { data, connectivity: { reachability: "connected" } };
-  const snapshot = { ...scores(data, 0), context: scoreContext(state), checkedAt: Date.now() };
-  const ok = /Todas tus puntuaciones están al día/;
-  for (const change of [{ status: "loading" }, { status: "offline" }, { status: "unavailable" },
-    { checkedAt: null }, { rows: [] }, { stale: true }, { refreshing: true }]) {
+  const snapshot = { ...scores(data, 0), context: scoreContext(state), checkedAt: +new Date(2026, 11, 30, 8, 48) };
+  const stamp = /Última actualización: 30 dic 2026, 08:48/;
+  for (const change of [{ status: "loading" }, { status: "offline" }, { checkedAt: null }, { refreshing: true }]) {
     state.playerScores = { ...snapshot, ...change };
-    assert.doesNotMatch(renderActivitySummaryCard(state) + renderActivityDrawer(state), ok);
+    assert.doesNotMatch(renderActivitySummaryCard(state) + renderActivityDrawer(state), stamp);
   }
-  state.playerScores = { ...snapshot, rows: [] };
+  for (const rows of [snapshot.rows, []]) {
+    state.playerScores = { ...snapshot, rows };
+    assert.match(renderActivitySummaryCard(state), stamp);
+    assert.match(renderActivityDrawer(state), stamp);
+    assert.match(renderActivityDrawer({ ...state, allScores: true }), stamp);
+  }
   assert.match(renderActivitySummaryCard(state), /score-message--empty/);
-  assert.doesNotMatch(renderActivitySummaryCard(state), /score-updates/);
   assert.doesNotMatch(renderActivityDrawer(state), /score-message--empty/);
-  state.playerScores = snapshot;
-  assert.match(renderActivitySummaryCard(state), ok);
   assert.match(renderActivityDrawer(state), /Juego de prueba<\/h3>\s*<span>Temporada de prueba · Semana 1<\/span>/);
-  const all = { ...state, allScores: true };
-  assert.doesNotMatch(renderActivityDrawer(all), ok);
-  all.archivedScores = { context: snapshot.context, owner: "owner", archives: [], status: "ready" };
-  assert.match(renderActivityDrawer(all), ok);
-  data.queue.failed.unavailable = true;
-  assert.doesNotMatch(renderActivityDrawer(state), ok);
-  data.queue.failed.unavailable = false;
-  data.queue.totals.pending = 1;
-  assert.doesNotMatch(renderActivityDrawer(state), ok);
-  data.queue.pending.items.push({ box: "pending", weekId: "week", score: 7 });
-  assert.match(renderActivityDrawer(state), /1 pendiente de sincronización/);
-  assert.doesNotMatch(renderActivityDrawer(state), ok);
-  state.playerScores = { ...snapshot, rows: [] };
-  assert.match(renderActivitySummaryCard(state), /1 pendiente de sincronización/);
+  data.queue = { failed: { unavailable: true }, pending: { items: [{ box: "pending", weekId: "week", score: 7 }] } };
+  for (const html of [renderActivitySummaryCard(state), renderActivityDrawer(state)]) {
+    assert.match(html, stamp);
+    assert.match(html, /1 pendiente de sincronización/);
+    assert.match(html, /No se pudo leer parte/);
+    assert.doesNotMatch(html, /al día|Última consulta/);
+  }
 });
 
 test("official packaged ranking ignores developer overrides, local QA remains independent", () => {
@@ -271,64 +261,81 @@ test("PDF reuses its window, restores from minimized, isolates content and permi
   assert.equal(await open("manual.html", dir), "external");
 });
 
-test("score feedback skips short loads, keeps visible feedback and preserves the last completed query", async t => {
+test("automatic and manual checks share a 1.5 s minimum and cannot enable a second refresh early", async t => {
   const { createStore } = await import("../gui/renderer/state.js");
   const { createScoreReader, scoreSummary } = await import("../gui/renderer/player-scores.js");
   const { renderActivityDrawer, renderActivitySummaryCard } = await import("../gui/renderer/components/queue-panel.js");
   t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: 1_800_000_000_000 });
   const data = player();
   const store = createStore({ data, connectivity: { reachability: "connected" } });
-  let finish;
-  const refresh = createScoreReader(store, () => new Promise(resolve => { finish = resolve; }));
+  const reads = [];
+  const refresh = createScoreReader(store, () => new Promise(resolve => reads.push(resolve)));
   const card = () => renderActivitySummaryCard(store.getState());
   const drawer = () => renderActivityDrawer(store.getState());
   const stamp = () => scoreSummary(store.getState()).checkedAt;
+  const checking = () => {
+    for (const html of [card(), drawer(), renderActivityDrawer({ ...store.getState(), allScores: true })]) {
+      assert.match(html, /Comprobando puntuaciones\.\.\./);
+      assert.doesNotMatch(html, /Última actualización:|Actualizando…/);
+    }
+    assert.match(drawer(), /data-action="refresh-scores" aria-disabled="true" disabled/);
+  };
   const first = refresh();
-  assert.doesNotMatch(card(), /score-skeleton/);
+  checking();
   t.mock.timers.tick(100);
-  finish(scores(data, 60));
-  await first;
-  assert.match(drawer(), /1 puntuación oficial/);
-  const completed = stamp();
-  const previous = card();
-  const manual = refresh("retry");
-  assert.equal(card(), previous);
-  t.mock.timers.tick(159);
-  assert.doesNotMatch(drawer(), /Actualizando/);
-  t.mock.timers.tick(1);
-  assert.match(drawer(), /Actualizando/);
-  assert.equal(card(), previous);
-  finish(null);
+  reads[0](scores(data, 60));
   await Promise.resolve();
-  t.mock.timers.tick(239);
-  assert.match(drawer(), /Actualizando/);
+  await Promise.resolve();
+  assert.match(drawer(), /1 puntuación oficial/);
+  assert.doesNotMatch(card(), /score-skeleton/);
+  t.mock.timers.tick(1399);
+  checking();
+  await refresh("retry");
+  assert.equal(reads.length, 1);
+  t.mock.timers.tick(1);
+  await first;
+  assert.match(drawer(), /aria-disabled="false"/);
+  assert.match(card(), /Última actualización:/);
+  const completed = stamp();
+  const manual = refresh("retry");
+  reads[1](null);
+  await Promise.resolve();
+  await Promise.resolve();
+  t.mock.timers.tick(1499);
+  checking();
   t.mock.timers.tick(1);
   await manual;
   assert.equal(stamp(), completed);
   assert.match(drawer(), /No se pudo actualizar/);
-  assert.match(card(), /Última consulta/);
+  assert.match(card(), /Última actualización:/);
   assert.match(card(), />60</);
-  assert.doesNotMatch(card(), /al día/);
+  assert.match(drawer(), /aria-disabled="false"/);
   store.setState({ data: { ...data, queue: { lastSuccessAt: "new" } } });
   const automatic = refresh();
-  t.mock.timers.tick(160);
-  t.mock.timers.tick(940);
-  assert.match(drawer(), /Actualizando/);
+  t.mock.timers.tick(2300);
+  checking();
   const result = scores(data, 200);
   result.rows.push({ ...result.rows[0], id: "two" }, { ...result.rows[0], id: "three", valid: false },
     { ...result.rows[0], id: "four", weekId: "other" });
-  finish(result);
+  reads[2](result);
   await automatic;
   assert.ok(stamp() > completed);
   assert.match(drawer(), /2 puntuaciones oficiales/);
-  assert.doesNotMatch(drawer(), /Actualizando|No se pudo actualizar/);
+  assert.doesNotMatch(drawer(), /Comprobando puntuaciones|No se pudo actualizar/);
+  let done;
+  const all = refresh("retry", new Promise(resolve => { done = resolve; }));
+  reads[3](result);
+  t.mock.timers.tick(1800);
+  checking();
+  done();
+  await all;
   store.setState({ data: player(2) });
   const other = refresh();
   t.mock.timers.tick(160);
   assert.match(card(), /score-skeleton/);
   assert.doesNotMatch(card(), />200</);
-  t.mock.timers.tick(300);
-  finish(null);
+  t.mock.timers.tick(1400);
+  reads[4](null);
   await other;
   assert.equal(stamp(), undefined);
   assert.doesNotMatch(card(), />200</);

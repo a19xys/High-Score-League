@@ -21,7 +21,7 @@ function renderRecord(model, { all = false, drawer = false } = {}) {
   const { status, best, latest } = model;
   if (status === "loading" && !model.showProgress) return "";
   if (status === "loading") {
-    return `<div class="score-skeleton" role="status"><span class="sr-only">Consultando tus puntuaciones oficiales…</span>
+    return `<div class="score-skeleton" aria-hidden="true">
       ${"<i></i>".repeat(drawer ? 3 : 2)}</div>`;
   }
   if (!latest) {
@@ -66,21 +66,24 @@ function renderRecord(model, { all = false, drawer = false } = {}) {
 }
 
 function renderCounts(model, queue, issues = false, drawer = false) {
-  const { pending, attention, refreshing, archiveStatus, checkedAt, upToDate } = model;
+  const { pending, attention, refreshing, archiveStatus, checkedAt } = model;
   const items = [];
-  if (pending) items.push(`${pending} ${pending === 1 ? "pendiente" : "pendientes"} de sincronización`);
-  if (drawer && refreshing && model.showProgress) items.unshift("Actualizando…");
-  else if (drawer && model.archiveProgress) items.push("Leyendo partidas locales…");
-  if (model.refreshError) {
-    items.push("No se pudo actualizar" + (checkedAt ? " · Última consulta · " + dateText(checkedAt) : ""));
+  if (refreshing) {
+    items.push("Comprobando puntuaciones...");
+  } else {
+    if (model.refreshError) items.push("No se pudo actualizar");
+    if (checkedAt && ["ready", "unavailable"].includes(model.status)) {
+      items.push("Última actualización: " + dateText(checkedAt));
+    }
+    if (drawer && model.archiveProgress) items.push("Leyendo partidas locales…");
   }
+  if (pending) items.push(`${pending} ${pending === 1 ? "pendiente" : "pendientes"} de sincronización`);
   if (archiveStatus === "error" || ["pending", "failed", "sent"].some(box => queue?.[box]?.unavailable)) {
     items.push("No se pudo leer parte de la actividad local");
   } else if (queue?.message && !attention) items.push("Revisa la actividad de este equipo");
-  if (!items.length && !attention && model.status === "ready") {
-    if (upToDate) items.push("Todas tus puntuaciones están al día.");
-    else if (model.rows.some(row => row.kind === "sent")) items.push("Falta confirmar la validez de una o más partidas.");
-    else if (checkedAt && model.rows.length) items.push("Última consulta · " + dateText(checkedAt));
+  else if (!refreshing && !model.refreshError && !pending && !attention && model.status === "ready" &&
+    model.rows.some(row => row.kind === "sent")) {
+    items.push("Falta confirmar la validez de una o más partidas.");
   }
   const link = issues ? "Volver al historial" : attention && `Ver ${attention} ${attention === 1 ? "incidencia" : "incidencias"}`;
   if (!drawer && model.status === "ready" && !model.latest && !items.length && !link) return "";
@@ -144,7 +147,7 @@ export function renderActivityDrawer(state) {
   const { unscored, status } = model;
   const issues = Boolean(state.scoreIssues);
   const rows = issues ? model.rows.filter(row => row.kind === "attention") : model.rows;
-  const blocked = model.refreshing || status === "loading" || model.archiveStatus === "loading";
+  const blocked = model.refreshing || model.archiveStatus === "loading" || !["ready", "unavailable"].includes(status);
   const limit = state.scoreLimit || 30;
   const title = all ? "Actividad oficial" : game.displayName || "Este juego";
   const competition = !all && competitionLabel(game);
@@ -155,7 +158,7 @@ export function renderActivityDrawer(state) {
           ${game ? `<button type="button" data-action="score-current" aria-pressed="${!all}">Este juego</button>` : ""}
           <button type="button" data-action="score-all" aria-pressed="${Boolean(all)}">Todos los juegos</button>
         </div>
-        <button class="activity-details-button" type="button" data-action="refresh-scores" aria-disabled="${blocked || !["ready", "unavailable", "offline"].includes(status)}">
+        <button class="activity-details-button" type="button" data-action="refresh-scores" aria-disabled="${blocked}" ${blocked ? "disabled" : ""}>
           ${renderIcon("refresh", { size: "sm" })} ${status === "unavailable" || model.refreshError ? "Reintentar" : "Actualizar"}
         </button>
       </div>

@@ -476,7 +476,7 @@ function writeRegion(region, html, name) {
   restoreRegionInteraction(region, interaction);
   if (restoreReading) restoreReading();
   if (name === "overlay" && interaction.focus && document.activeElement === document.body) {
-    region.querySelector('[data-action="refresh-scores"], [data-overlay-initial-focus]')?.focus({ preventScroll: true });
+    region.querySelector('[data-action="refresh-scores"]:enabled, [data-overlay-initial-focus]')?.focus({ preventScroll: true });
   }
   if (name === "library-packs" || name === "library-panel") observeLibrarySubtitles(region);
   if (favoriteIndex >= 0 && document.activeElement === document.body) {
@@ -2462,8 +2462,7 @@ function bindActions() {
     }
 
     if (action === "refresh-scores" && !button.disabled && button.getAttribute("aria-disabled") !== "true") {
-      refreshScores("retry");
-      if (current.allScores) loadArchivedScores(true);
+      refreshScores("retry", current.allScores ? loadArchivedScores(true) : undefined);
     }
 
     if (action === "toggle-library-sort-direction") {
