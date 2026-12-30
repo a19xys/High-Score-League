@@ -58,13 +58,35 @@ export function createArchiveReader(store, read) {
 
 // Read independently of launcher snapshots. A late response must never replace
 // the current account's history, even after switching away and back.
-export function createScoreReader(store, read) {
+export function createScoreReader(store, read, page) {
   let generation = 0;
   let previousKey = null;
   let refreshedAt = 0;
   const freshnessMs = 30_000;
   const minimumCheckMs = 1_500;
-  return async function refresh(reason, archiveRead) {
+  const intervalMs = 60_000;
+  let nextCheckAt;
+  let timer;
+
+  // A single deadline follows each completed check, including manual retries.
+  // Hidden windows catch up once on return, without queuing missed ticks.
+  function schedule() {
+    clearTimeout(timer);
+    if (!page || page.hidden || nextCheckAt === undefined) return;
+    timer = setTimeout(() => {
+      if (page.hidden) return;
+      if (store.getState().busy) {
+        nextCheckAt = Date.now() + intervalMs;
+        schedule();
+        return;
+      }
+      refresh("automatic");
+    }, Math.max(0, nextCheckAt - Date.now()));
+  }
+  page?.addEventListener("visibilitychange", schedule);
+  return refresh;
+
+  async function refresh(reason, archiveRead) {
     const state = store.getState();
     const { data, connectivity, playerScores } = state;
     const context = scoreContext(state);
@@ -75,8 +97,10 @@ export function createScoreReader(store, read) {
         : connectivity?.reachability !== "connected" ? "waiting" : "loading";
     const key = JSON.stringify([context, status, data?.queue?.lastSuccessAt]);
     if (key === previousKey && (playerScores?.refreshing || playerScores?.status === "loading")) return;
-    if (key === previousKey && reason !== "retry"
+    if (key === previousKey && reason !== "retry" && reason !== "automatic"
         && !(reason === "open" && Date.now() - refreshedAt >= freshnessMs)) return;
+    clearTimeout(timer);
+    nextCheckAt = undefined;
     previousKey = key;
     const request = ++generation;
     const current = playerScores?.context === context ? playerScores : null;
@@ -103,6 +127,8 @@ export function createScoreReader(store, read) {
     }
     await Promise.all([minimum, archiveRead]);
     if (!active()) return;
+    nextCheckAt = Date.now() + intervalMs;
+    schedule();
     if (!ready) {
       // Only a successful query can advance checkedAt. A failed refresh never
       // certifies old results as current or turns an old empty list into a fact.
@@ -114,7 +140,7 @@ export function createScoreReader(store, read) {
     }
     refreshedAt = completedAt;
     store.setState({ playerScores: { ...result, context, checkedAt: refreshedAt } });
-  };
+  }
 }
 
 function inContext(row, game) {

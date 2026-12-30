@@ -261,6 +261,74 @@ test("PDF reuses its window, restores from minimized, isolates content and permi
   assert.equal(await open("manual.html", dir), "external");
 });
 
+test("periodic checks lock both views, reset after a retry and resume once when visible online", async t => {
+  const { createStore } = await import("../gui/renderer/state.js");
+  const { createScoreReader } = await import("../gui/renderer/player-scores.js");
+  const { renderActivityDrawer, renderActivitySummaryCard } = await import("../gui/renderer/components/queue-panel.js");
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: 1_800_000_000_000 });
+  const data = player();
+  const store = createStore({ data, connectivity: { reachability: "connected" } });
+  const page = new EventTarget();
+  const hide = hidden => {
+    page.hidden = hidden;
+    page.dispatchEvent(new Event("visibilitychange"));
+  };
+  let reads = 0;
+  const refresh = createScoreReader(store, async () => scores(data, ++reads), page);
+  const tick = async ms => {
+    await new Promise(resolve => setImmediate(resolve));
+    t.mock.timers.tick(ms);
+    await new Promise(resolve => setImmediate(resolve));
+  };
+  const checking = () => {
+    for (const render of [renderActivitySummaryCard, renderActivityDrawer]) {
+      assert.match(render(store.getState()), /Comprobando puntuaciones\.\.\./);
+    }
+    assert.match(renderActivityDrawer(store.getState()), /data-action="refresh-scores" aria-disabled="true" disabled/);
+  };
+  const first = refresh();
+  await tick(1500);
+  await first;
+  await tick(59_999);
+  assert.equal(reads, 1);
+  await tick(1);
+  checking();
+  await tick(1499);
+  checking();
+  await refresh("retry");
+  assert.equal(reads, 2);
+  await tick(1);
+  assert.match(renderActivityDrawer(store.getState()), /data-action="refresh-scores" aria-disabled="false"/);
+  assert.match(renderActivitySummaryCard(store.getState()), /Última actualización:/);
+  await tick(30_000);
+  const manual = refresh("retry");
+  await tick(1500);
+  await manual;
+  await tick(30_000);
+  assert.equal(reads, 3);
+  hide(true);
+  await tick(180_000);
+  assert.equal(reads, 3);
+  hide(false);
+  await tick(1);
+  assert.equal(reads, 4);
+  checking();
+  await tick(1500);
+  store.setState({ busy: true });
+  await tick(60_000);
+  assert.equal(reads, 4);
+  store.setState({ busy: false, connectivity: { reachability: "offline" } });
+  await refresh();
+  await tick(120_000);
+  assert.equal(reads, 4);
+  store.setState({ connectivity: { reachability: "connected" } });
+  const reconnect = refresh();
+  checking();
+  await tick(1500);
+  await reconnect;
+  assert.equal(reads, 5);
+});
+
 test("automatic and manual checks share a 1.5 s minimum and cannot enable a second refresh early", async t => {
   const { createStore } = await import("../gui/renderer/state.js");
   const { createScoreReader, scoreSummary } = await import("../gui/renderer/player-scores.js");

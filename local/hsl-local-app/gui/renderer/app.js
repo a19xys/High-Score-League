@@ -116,7 +116,7 @@ const store = createStore({
   windowsUpdate: { declinedThisRun: false, enabled: false, state: "disabled" },
 });
 
-const refreshScores = createScoreReader(store, () => window.hslLauncher.getPlayerScores());
+const refreshScores = createScoreReader(store, () => window.hslLauncher.getPlayerScores(), document);
 
 const loadArchivedScores = createArchiveReader(store, () => window.hslLauncher.getArchivedScores());
 
