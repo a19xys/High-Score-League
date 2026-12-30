@@ -160,7 +160,7 @@ test("BrowserWindow characterizes the five-Covers clamp caused by a transient fo
     stableMax: scenario.stableMax,
   }));
   process.stderr.write(`five-cover-clamp:${JSON.stringify(compact)}\n`);
-  assert.deepEqual([...new Set(compact.map((entry) => entry.columns))], [2, 1]);
+  assert.deepEqual([...new Set(compact.map((entry) => entry.columns))], [2]);
   for (const scenario of result.results) {
     assert.equal(scenario.publications[0].variant, "omit-last");
     assert.equal(scenario.publications[0].length, 4);
@@ -199,7 +199,7 @@ test("BrowserWindow keeps five Covers stable across passive Connectivity and Mem
     windowsHide: true,
   });
   const result = JSON.parse(stdout.trim());
-  assert.deepEqual([...new Set(result.results.map((scenario) => scenario.columns))], [2, 1]);
+  assert.deepEqual([...new Set(result.results.map((scenario) => scenario.columns))], [2]);
   assert.deepEqual([...new Set(result.results.map((scenario) => scenario.operation))].sort(), ["connectivity", "membership"]);
   for (const scenario of result.results) {
     assert.ok(scenario.actualTop >= 0);

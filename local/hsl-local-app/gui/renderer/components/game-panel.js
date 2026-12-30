@@ -1,3 +1,4 @@
+import { competitionLabel } from "../player-scores.js";
 import { escapeHtml } from "./html.js";
 import { renderIcon } from "./icon.js";
 import {
@@ -280,7 +281,7 @@ export function renderGameHeroIndicatorsRegion(state) {
 export function renderGameIdentityRegion(state) {
   const data = state.data || {};
   const game = data.game || {};
-  const weekLabel = game.weekNumber ? `Semana ${game.weekNumber}` : game.weekId ? "Semana" : null;
+  const weekLabel = competitionLabel(game);
   const description = game.shortDescription || "";
 
   return `

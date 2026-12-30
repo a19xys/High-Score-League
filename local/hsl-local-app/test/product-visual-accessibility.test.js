@@ -73,7 +73,7 @@ test("light account rows keep distinct idle, hover and active surfaces", async (
   const sharedHover = styles.match(/\.account-row \.account-row__surface:hover\s*\{[^}]*\}/)?.[0] || "";
   const lightIdle = styles.match(/html:not\(\[data-theme="dark"\]\) \.account-row__surface\s*\{[^}]*\}/)?.[0] || "";
   const lightActive = styles.match(/html:not\(\[data-theme="dark"\]\) \.account-row--active \.account-row__surface\s*\{[^}]*\}/)?.[0] || "";
-  const lightHover = styles.match(/html:not\(\[data-theme="dark"\]\) \.account-row \.account-row__surface:hover,[\s\S]*?\{[^}]*\}/)?.[0] || "";
+  const lightHover = styles.match(/html:not\(\[data-theme="dark"\]\) \.account-row \.account-row__surface:hover\s*\{[^}]*\}/)?.[0] || "";
 
   assert.match(sharedHover, /var\(--circuit\) 26%/);
   assert.match(sharedHover, /var\(--circuit\) 8%/);

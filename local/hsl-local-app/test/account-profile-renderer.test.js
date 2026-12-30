@@ -100,7 +100,8 @@ test("cuenta usa una sola superficie visual y conserva dos botones semanticos", 
   assert.match(html, /<button class="account-options-button"[^>]*data-action="account-options"/);
   assert.match(styles, /\.account-row__button:hover,[\s\S]*?background: transparent/);
   assert.match(styles, /\.account-row \.account-row__surface:hover\s*\{[\s\S]*?background:/);
-  assert.match(styles, /\.account-row__surface:focus-within\s*\{[\s\S]*?outline:/);
+  assert.doesNotMatch(styles, /\.account-row__surface:focus-within/);
+  assert.match(styles, /\.account-menu \.account-row__surface :focus-visible\s*\{[^}]*outline-offset: -2px/);
   assert.match(styles, /\.account-row--active \.account-row__email\s*\{\s*color: var\(--circuit\)/);
   assert.match(styles, /\.account-options-button:hover,[\s\S]*?background:/);
 });

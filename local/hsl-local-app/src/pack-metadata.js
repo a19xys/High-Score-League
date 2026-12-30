@@ -80,6 +80,16 @@ function isInside(parentDir, childPath) {
   return Boolean(relative) && !relative.startsWith("..") && !path.isAbsolute(relative);
 }
 
+function safeLocalFile(packDir, file, maxBytes = Infinity) {
+  try {
+    const stat = fs.lstatSync(file);
+    return stat.isFile() && stat.size <= maxBytes &&
+      isInside(fs.realpathSync(packDir), fs.realpathSync(file));
+  } catch {
+    return false;
+  }
+}
+
 function rejectAsset(reason, warnings) {
   warnings.push(reason);
   return null;
@@ -92,7 +102,7 @@ function resolveAsset(kind, value, packDir, warnings) {
     return null;
   }
 
-  if (/^[a-z][a-z0-9+.-]*:/i.test(raw) || path.win32.isAbsolute(raw) || path.posix.isAbsolute(raw)) {
+  if (raw.includes(":") || raw.includes("\0") || path.win32.isAbsolute(raw) || path.posix.isAbsolute(raw)) {
     return rejectAsset(`metadata.json: assets.${kind} debe ser una ruta relativa dentro del pack.`, warnings);
   }
 
@@ -115,7 +125,7 @@ function resolveAsset(kind, value, packDir, warnings) {
     return rejectAsset(`metadata.json: assets.${kind} usa una extension no admitida: ${extension || "sin extension"}.`, warnings);
   }
 
-  if (!fs.existsSync(resolved)) {
+  if (!safeLocalFile(packDir, resolved)) {
     warnings.push(`metadata.json: assets.${kind} no existe en el pack: ${raw}.`);
     return null;
   }
@@ -135,7 +145,7 @@ function findConventionalAsset(kind, packDir, warnings) {
     const relativePath = `assets/${kind}${extension}`;
     const fullPath = path.join(packDir, relativePath);
 
-    if (fs.existsSync(fullPath) && fs.statSync(fullPath).isFile()) {
+    if (safeLocalFile(packDir, fullPath)) {
       return resolveAsset(kind, relativePath, packDir, warnings);
     }
   }
@@ -234,6 +244,7 @@ function loadPackMetadata(packDir) {
   }
 
   try {
+    if (!safeLocalFile(packDir, metadataPath, 1024 * 1024)) throw Error("Archivo de metadatos no válido.");
     const raw = JSON.parse(fs.readFileSync(metadataPath, "utf8"));
     const normalized = normalizeMetadata(raw, packDir);
 

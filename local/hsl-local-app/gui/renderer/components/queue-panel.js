@@ -1,6 +1,6 @@
 import { escapeHtml } from "./html.js";
 import { renderIcon } from "./icon.js";
-import { scoreSummary } from "../player-scores.js";
+import { competitionLabel, scoreSummary } from "../player-scores.js";
 
 const points = new Intl.NumberFormat("es-ES", { useGrouping: "always" });
 const dates = new Intl.DateTimeFormat("es-ES", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
@@ -19,6 +19,7 @@ const labels = {
 
 function renderRecord(model, { all = false, drawer = false } = {}) {
   const { status, best, latest } = model;
+  if (status === "loading" && !model.showProgress) return "";
   if (status === "loading") {
     return `<div class="score-skeleton" role="status"><span class="sr-only">Consultando tus puntuaciones oficiales…</span>
       ${"<i></i>".repeat(drawer ? 3 : 2)}</div>`;
@@ -32,8 +33,8 @@ function renderRecord(model, { all = false, drawer = false } = {}) {
       locked: "Inicia sesión para ver tus puntuaciones oficiales.",
       ready: all ? "Aún no tienes puntuaciones oficiales." : "Aún no tienes puntuaciones oficiales en esta competición.",
     }[status];
-    const emptySummary = status === "ready" && !drawer;
-    return `<p class="score-message${emptySummary ? " score-message--empty" : ""}" role="status">${message}</p>`;
+    const emptySummary = status === "ready" && !drawer && !model.refreshError;
+    return `<p class="score-message${emptySummary ? " score-message--empty" : ""}" role="status">${model.refreshError ? "No se pudo verificar el historial de esta competición." : message}</p>`;
   }
 
   if (all) {
@@ -68,12 +69,15 @@ function renderCounts(model, queue, issues = false, drawer = false) {
   const { pending, attention, refreshing, archiveStatus, checkedAt, upToDate } = model;
   const items = [];
   if (pending) items.push(`${pending} ${pending === 1 ? "pendiente" : "pendientes"} de sincronización`);
-  if (refreshing && drawer) items.unshift("Actualizando…");
-  else if (archiveStatus === "loading") items.push("Leyendo partidas locales…");
+  if (drawer && refreshing && model.showProgress) items.unshift("Actualizando…");
+  else if (drawer && model.archiveProgress) items.push("Leyendo partidas locales…");
+  if (model.refreshError) {
+    items.push("No se pudo actualizar" + (checkedAt ? " · Última consulta · " + dateText(checkedAt) : ""));
+  }
   if (archiveStatus === "error" || ["pending", "failed", "sent"].some(box => queue?.[box]?.unavailable)) {
     items.push("No se pudo leer parte de la actividad local");
   } else if (queue?.message && !attention) items.push("Revisa la actividad de este equipo");
-  if (!items.length && !attention && !refreshing && model.status === "ready") {
+  if (!items.length && !attention && model.status === "ready") {
     if (upToDate) items.push("Todas tus puntuaciones están al día.");
     else if (model.rows.some(row => row.kind === "sent")) items.push("Falta confirmar la validez de una o más partidas.");
     else if (checkedAt && model.rows.length) items.push("Última consulta · " + dateText(checkedAt));
@@ -93,7 +97,6 @@ export function renderActivitySummaryCard(state) {
     <section class="activity-summary-card score-card" aria-label="Mis puntuaciones">
       <div class="score-heading">
         <h3>${renderIcon("ranking", { size: "sm" })}Mis puntuaciones</h3>
-        ${model.refreshing ? '<span role="status" class="score-refresh">Actualizando…</span>' : ""}
         ${hasSession ? `<button class="activity-details-button" type="button" data-action="show-activity-details">
           Ver historial ${renderIcon("chevron-right", { size: "sm" })}
         </button>` : ""}
@@ -144,7 +147,7 @@ export function renderActivityDrawer(state) {
   const blocked = model.refreshing || status === "loading" || model.archiveStatus === "loading";
   const limit = state.scoreLimit || 30;
   const title = all ? "Actividad oficial" : game.displayName || "Este juego";
-  const competition = !all && [game.seasonName, game.weekNumber && `Semana ${game.weekNumber}`].filter(Boolean).join(" · ");
+  const competition = !all && competitionLabel(game);
   return `
     <section class="activity-drawer">
       <div class="score-heading">
@@ -153,7 +156,7 @@ export function renderActivityDrawer(state) {
           <button type="button" data-action="score-all" aria-pressed="${Boolean(all)}">Todos los juegos</button>
         </div>
         <button class="activity-details-button" type="button" data-action="refresh-scores" aria-disabled="${blocked || !["ready", "unavailable", "offline"].includes(status)}">
-          ${renderIcon("refresh", { size: "sm" })} ${status === "unavailable" ? "Reintentar" : "Actualizar"}
+          ${renderIcon("refresh", { size: "sm" })} ${status === "unavailable" || model.refreshError ? "Reintentar" : "Actualizar"}
         </button>
       </div>
       <div class="score-card">
@@ -164,7 +167,8 @@ export function renderActivityDrawer(state) {
         <div class="score-record">${renderRecord(model, { all, drawer: true })}</div>
         ${renderCounts(model, queue, issues, true)}
       </div>
-      ${issues || rows.length ? `<h3>${issues ? "Incidencias" : "Historial"}</h3>
+      ${issues || rows.length ? `<h3>${issues ? "Incidencias" : "Historial"}${!issues && !all && model.confirmed
+          ? ` <span class="score-total">· ${points.format(model.confirmed)} ${model.confirmed === 1 ? "puntuación oficial" : "puntuaciones oficiales"}</span>` : ""}</h3>
         ${issues && !rows.length ? '<p role="status">Ya no hay incidencias en esta vista.</p>' : ""}
         <ol class="score-list">${rows.slice(0, limit).map(row => renderRow(row, all)).join("")}</ol>
         ${rows.length > limit ? `<button type="button" class="tool-button" data-action="more-scores">Ver más (${rows.length - limit})</button>` : ""}` : ""}

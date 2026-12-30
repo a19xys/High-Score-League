@@ -12,6 +12,27 @@ function matchesRequest(result, data) {
     && result.hslOrigin === data.remoteConfiguration?.hslOrigin;
 }
 
+// The request starts immediately. Only the visual feedback has a delay.
+// Keep a visible indicator long enough to read, never delay a fast result.
+async function readWithProgress(read, show) {
+  let visibleAt;
+  const timer = setTimeout(() => {
+    if (show()) visibleAt = Date.now();
+  }, 160);
+  let result;
+  try {
+    result = await read();
+  } catch {
+    // Each reader presents its own error and keeps account checks in force.
+  } finally {
+    clearTimeout(timer);
+  }
+  const completedAt = Date.now();
+  const remaining = visibleAt === undefined ? 0 : 240 - (completedAt - visibleAt);
+  if (remaining > 0) await new Promise(resolve => setTimeout(resolve, remaining));
+  return { result, completedAt };
+}
+
 export function createArchiveReader(store, read) {
   return async function load(force = false) {
     const current = store.getState();
@@ -20,11 +41,16 @@ export function createArchiveReader(store, read) {
     const owner = current.data.session.userId;
     const previous = current.archivedScores?.context === context ? current.archivedScores : null;
     if (previous?.status === "loading" || (!force && previous?.status === "ready")) return;
-    const loading = { owner, context, status: "loading", archives: previous?.archives };
+    let loading = { owner, context, status: "loading", archives: previous?.archives };
+    const active = () => store.getState().archivedScores === loading && scoreContext(store.getState()) === context;
     store.setState({ archivedScores: loading });
-    let result;
-    try { result = await read(); } catch { /* Show the local read error separately. */ }
-    if (store.getState().archivedScores !== loading || scoreContext(store.getState()) !== context) return;
+    const { result } = await readWithProgress(read, () => {
+      if (!active()) return false;
+      loading = { ...loading, showProgress: true };
+      store.setState({ archivedScores: loading });
+      return true;
+    });
+    if (!active()) return;
     store.setState({ archivedScores: matchesRequest(result, current.data) && Array.isArray(result.archives)
       ? { ...result, context, status: "ready" } : { owner, context, status: "error" } });
   };
@@ -48,28 +74,37 @@ export function createScoreReader(store, read) {
       : connectivity?.reachability === "offline" ? "offline"
         : connectivity?.reachability !== "connected" ? "waiting" : "loading";
     const key = JSON.stringify([context, status, data?.queue?.lastSuccessAt]);
+    if (key === previousKey && (playerScores?.refreshing || playerScores?.status === "loading")) return;
     if (key === previousKey && reason !== "retry"
         && !(reason === "open" && Date.now() - refreshedAt >= freshnessMs)) return;
     previousKey = key;
     const request = ++generation;
     clearTimeout(freshnessTimer);
-    refreshedAt = Date.now();
-    const keep = status === "loading" && playerScores?.context === context && playerScores?.status === "ready";
-    store.setState({ playerScores: keep ? { ...playerScores, refreshing: true } : { owner, status, context } });
+    const previous = playerScores?.context === context && playerScores.status === "ready" ? playerScores : null;
+    const pending = status === "loading" && previous
+      ? { ...previous, refreshing: true, showProgress: false, manual: reason === "retry" || reason === "open" }
+      : { owner, status, context };
+    store.setState({ playerScores: pending });
     if (status !== "loading") return;
-    let result;
-    try {
-      result = await read();
-    } catch {
-      // The local queue remains available even if the request fails.
-    }
-    if (request !== generation || scoreContext(store.getState()) !== context) return;
+
+    const active = () => request === generation && scoreContext(store.getState()) === context;
+    const { result, completedAt } = await readWithProgress(read, () => {
+      if (!active()) return false;
+      store.setState({ playerScores: { ...pending, showProgress: true } });
+      return true;
+    });
+    if (!active()) return;
     const ready = matchesRequest(result, data) && result.status === "ready" && Array.isArray(result.rows);
     if (!ready) {
-      store.setState({ playerScores: { owner, context, status: "unavailable" } });
+      // Only a successful query can advance checkedAt. A failed refresh never
+      // certifies old results as current or turns an old empty list into a fact.
+      refreshedAt = 0;
+      store.setState({ playerScores: previous?.rows.length
+        ? { ...previous, stale: true, refreshError: true, refreshing: false, showProgress: false }
+        : { owner, context, status: "unavailable", checkedAt: previous?.checkedAt } });
       return;
     }
-    refreshedAt = Date.now();
+    refreshedAt = completedAt;
     const snapshot = { ...result, context, checkedAt: refreshedAt };
     store.setState({ playerScores: snapshot });
     // Retire the success message without polling or discarding the history.
@@ -104,10 +139,16 @@ function localKind(item) {
   return "pending";
 }
 
+export function competitionLabel({ seasonName, weekNumber }) {
+  const season = seasonName?.trim();
+  const week = String(weekNumber ?? "").trim();
+  return [season, week && (/^semana\b/i.test(week) ? week : "Semana " + week)].filter(Boolean).join(" · ");
+}
+
 function describe(row, pack) {
   const title = row.title || pack?.title || "Juego sin identificar";
   const week = row.weekNumber || pack?.weekNumber;
-  const competition = [row.season || pack?.seasonName, week && `Semana ${week}`].filter(Boolean).join(" · ");
+  const competition = competitionLabel({ seasonName: row.season || pack?.seasonName, weekNumber: week });
   return { ...row, title, competition };
 }
 
@@ -184,7 +225,7 @@ export function scoreSummary(state, all = false) {
   const queueComplete = ["pending", "failed", "sent"].every(box =>
     Array.isArray(queue[box]?.items) && !queue[box].unavailable &&
     queue[box].items.length === queue.totals?.[box]);
-  const checked = status === "ready" && source.checkedAt && !source.refreshing &&
+  const checked = status === "ready" && source.checkedAt && (!source.refreshing || source.manual) &&
     state.connectivity?.reachability === "connected" && (!all || archive?.status === "ready") &&
     queueComplete && !queue.message && state.data.autoSync?.status === "idle" &&
     (state.data.scope?.packKey || (all && !game));
@@ -192,6 +233,7 @@ export function scoreSummary(state, all = false) {
     !rows.some(row => ["sent", "pending", "attention"].includes(row.kind)));
   return {
     status, refreshing: Boolean(source?.refreshing), checkedAt: source?.checkedAt, upToDate,
+    showProgress: source?.showProgress, archiveProgress: archive?.showProgress, refreshError: source?.refreshError,
     rows, details, unscored, top, best: top[0] || null, latest: confirmed[0],
     confirmed: confirmed.length, games: games?.size, archiveStatus: archive?.status,
     pending: rows.filter(row => row.kind === "pending").length,

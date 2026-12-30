@@ -556,7 +556,7 @@ function deriveLibraryIssueConfig(baseConfig, item) {
       developer: item.developer || null,
       genre: item.genre || [],
       publisher: item.publisher || null,
-      shortDescription: null,
+      shortDescription: item.shortDescription || null,
       subtitle: item.subtitle || null,
       title: item.title,
       year: item.year || null,

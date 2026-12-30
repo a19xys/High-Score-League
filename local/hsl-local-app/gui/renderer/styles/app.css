@@ -3296,11 +3296,6 @@ body {
   text-transform: uppercase;
 }
 
-.library-pack-grid--covers {
-  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
-  gap: 10px;
-}
-
 .library-pack-grid--list {
   grid-template-columns: 1fr;
   gap: 8px;
@@ -3629,11 +3624,6 @@ div.account-row__button {
   background: color-mix(in srgb, var(--circuit) 8%, var(--surface-muted));
 }
 
-.account-row__surface:focus-within {
-  outline: 2px solid color-mix(in srgb, var(--circuit) 74%, transparent);
-  outline-offset: 2px;
-}
-
 .account-row__check {
   width: 16px;
   height: 16px;
@@ -3695,9 +3685,11 @@ div.account-row__button {
   color: var(--circuit);
 }
 
-.account-options-button:focus-visible {
-  outline: 2px solid color-mix(in srgb, var(--circuit) 74%, transparent);
-  outline-offset: 2px;
+.account-menu .account-row__surface :focus-visible {
+  outline: 2px solid var(--circuit);
+  outline-offset: -2px;
+  border-color: transparent;
+  box-shadow: none;
 }
 
 .account-options-button:active:not(:disabled) {
@@ -4357,11 +4349,6 @@ button:disabled .ui-icon,
   padding-right: 2px;
 }
 
-.library-pack-grid--covers {
-  grid-template-columns: repeat(auto-fill, minmax(148px, 168px));
-  justify-content: start;
-}
-
 .pack-card--covers {
   min-width: 0;
 }
@@ -4716,12 +4703,6 @@ button:disabled .ui-icon,
   align-items: start;
 }
 
-.library-pack-grid--covers {
-  grid-template-columns: repeat(auto-fit, minmax(156px, 178px));
-  justify-content: center;
-  gap: 10px;
-}
-
 .pack-card--covers {
   align-content: start;
   grid-template-rows: auto auto;
@@ -4997,6 +4978,7 @@ button:disabled .ui-icon,
 
 .library-pack-grid--covers {
   grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
   justify-content: stretch;
 }
 
@@ -5107,11 +5089,6 @@ button:disabled .ui-icon,
 }
 
 @container (max-width: 340px) {
-  .library-pack-grid--covers {
-    grid-template-columns: minmax(0, 1fr);
-    justify-content: stretch;
-  }
-
   .library-control-row--secondary {
     grid-template-columns: 1fr;
   }
@@ -5361,6 +5338,8 @@ button:disabled .ui-icon,
 
 .game-week-subtitle {
   display: inline-flex;
+  max-width: 100%;
+  overflow-wrap: anywhere;
   min-width: 0;
   align-items: baseline;
   gap: 6px;
@@ -5849,8 +5828,7 @@ html:not([data-theme="dark"]) .account-row--active .account-row__surface {
   background: color-mix(in srgb, var(--circuit) 4%, var(--surface-subtle));
 }
 
-html:not([data-theme="dark"]) .account-row .account-row__surface:hover,
-html:not([data-theme="dark"]) .account-row:not(.account-row--active) .account-row__surface:focus-within {
+html:not([data-theme="dark"]) .account-row .account-row__surface:hover {
   border-color: color-mix(in srgb, var(--circuit) 44%, var(--border-soft));
   background: color-mix(in srgb, var(--circuit) 12%, var(--surface-subtle));
 }
@@ -7036,9 +7014,9 @@ html:not([data-theme="dark"]) .game-hero-indicator {
 }
 
 html[data-theme="dark"] .play-button {
-  --primary-fill: #007e91;
-  --primary-highlight: #008195;
-  --primary-press: #006f81;
+  --primary-fill: #008294;
+  --primary-highlight: #008298;
+  --primary-press: #007e91;
 }
 
 html :is(.play-button, .app-dialog__button--primary):not(:disabled) {
@@ -7151,7 +7129,6 @@ html :is(.play-button, .app-dialog__button--primary):disabled {
   line-height: 1.35;
 }
 .score-updates:has(> span:only-child:empty) { visibility: hidden; }
-.activity-summary-card .score-heading .score-refresh { font: 600 12px var(--font-sans); color: var(--text-muted); }
 .score-updates .activity-details-button { color: var(--state-warning); min-height: 28px; }
 .activity-details-button[aria-disabled=true] { color: var(--text-muted); cursor: default; }
 .score-context {
@@ -7162,7 +7139,8 @@ html :is(.play-button, .app-dialog__button--primary):disabled {
   gap: 2px 12px;
 }
 .score-context h3 { min-width: 0; overflow-wrap: anywhere; }
-.score-context span { color: var(--text-muted); font-size: 13px; }
+.score-context span { color: var(--text-muted); font-size: 13px; overflow-wrap: anywhere; }
+.score-total { font-size: 13px; color: var(--text-muted); font-weight: 600; }
 .activity-drawer .score-updates > span { flex: 1 1 180px; }
 .activity-drawer .score-updates { align-content: center; }
 .score-updates button:focus-visible { outline: 2px solid var(--circuit); }
@@ -7363,7 +7341,10 @@ html :is(.play-button, .app-dialog__button--primary):disabled {
 .account-menu__actions { grid-template-columns: 1fr; }
 .account-menu__actions .account-primary { justify-content: center; }
 .account-options-button .ui-icon { width: 18px; height: 18px; color: inherit; }
-.account-options-button[aria-expanded=true] { color: var(--circuit); }
+.account-options-button[aria-expanded=true] {
+  background: var(--circuit-soft);
+  color: var(--circuit);
+}
 .account-options {
   display: flex;
   flex-wrap: wrap;

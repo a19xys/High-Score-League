@@ -132,8 +132,14 @@ test("separate native buttons, weekly header, safe names and a dedicated account
   assert.equal(libraryPanelTestApi.groupPacks(seasons.slice(1), "weeks", seasons)[0].title, "Temporada sin nombre 2");
   const filters = renderLibraryFilters({ ...state, libraryFiltersOpen: true,
     data: { library: { directory: { path: "fixture", available: true }, packs: [{}] } } }, seasons);
-  assert.match(filters, /Temporada sin nombre 1/);
-  assert.match(filters, /Temporada sin nombre 2/);
+  assert.match(filters, />sin nombre 1</);
+  assert.match(filters, />sin nombre 2</);
+  assert.doesNotMatch(filters, /value="unseasoned"/);
+  const items = [{ seasonId: "A", seasonName: "Temporada Nintendo" }, { seasonId: "B", seasonName: "Temporada 1" }, {}];
+  const options = renderLibraryFilters({ ...state, libraryFiltersOpen: true, librarySeason: "A",
+    data: { library: { directory: { path: "fixture", available: true }, packs: items } } }, items);
+  assert.match(options, /value="A" selected>Nintendo<[\s\S]*value="B" >1<[\s\S]*>Ninguna</);
+  assert.equal(items[0].seasonName, "Temporada Nintendo");
   assert.doesNotMatch(filters, />hidden-id</);
   const menu = renderAccountControl(state);
   assert.match(menu, /Cuenta activa/);
@@ -263,4 +269,123 @@ test("PDF reuses its window, restores from minimized, isolates content and permi
   await open(file, dir);
   assert.equal(windows.length, 2);
   assert.equal(await open("manual.html", dir), "external");
+});
+
+test("score feedback skips short loads, keeps visible feedback and preserves the last completed query", async t => {
+  const { createStore } = await import("../gui/renderer/state.js");
+  const { createScoreReader, scoreSummary } = await import("../gui/renderer/player-scores.js");
+  const { renderActivityDrawer, renderActivitySummaryCard } = await import("../gui/renderer/components/queue-panel.js");
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: 1_800_000_000_000 });
+  const data = player();
+  const store = createStore({ data, connectivity: { reachability: "connected" } });
+  let finish;
+  const refresh = createScoreReader(store, () => new Promise(resolve => { finish = resolve; }));
+  const card = () => renderActivitySummaryCard(store.getState());
+  const drawer = () => renderActivityDrawer(store.getState());
+  const stamp = () => scoreSummary(store.getState()).checkedAt;
+  const first = refresh();
+  assert.doesNotMatch(card(), /score-skeleton/);
+  t.mock.timers.tick(100);
+  finish(scores(data, 60));
+  await first;
+  assert.match(drawer(), /1 puntuación oficial/);
+  const completed = stamp();
+  const previous = card();
+  const manual = refresh("retry");
+  assert.equal(card(), previous);
+  t.mock.timers.tick(159);
+  assert.doesNotMatch(drawer(), /Actualizando/);
+  t.mock.timers.tick(1);
+  assert.match(drawer(), /Actualizando/);
+  assert.equal(card(), previous);
+  finish(null);
+  await Promise.resolve();
+  t.mock.timers.tick(239);
+  assert.match(drawer(), /Actualizando/);
+  t.mock.timers.tick(1);
+  await manual;
+  assert.equal(stamp(), completed);
+  assert.match(drawer(), /No se pudo actualizar/);
+  assert.match(card(), /Última consulta/);
+  assert.match(card(), />60</);
+  assert.doesNotMatch(card(), /al día/);
+  store.setState({ data: { ...data, queue: { lastSuccessAt: "new" } } });
+  const automatic = refresh();
+  t.mock.timers.tick(160);
+  t.mock.timers.tick(940);
+  assert.match(drawer(), /Actualizando/);
+  const result = scores(data, 200);
+  result.rows.push({ ...result.rows[0], id: "two" }, { ...result.rows[0], id: "three", valid: false },
+    { ...result.rows[0], id: "four", weekId: "other" });
+  finish(result);
+  await automatic;
+  assert.ok(stamp() > completed);
+  assert.match(drawer(), /2 puntuaciones oficiales/);
+  assert.doesNotMatch(drawer(), /Actualizando|No se pudo actualizar/);
+  store.setState({ data: player(2) });
+  const other = refresh();
+  t.mock.timers.tick(160);
+  assert.match(card(), /score-skeleton/);
+  assert.doesNotMatch(card(), />200</);
+  t.mock.timers.tick(300);
+  finish(null);
+  await other;
+  assert.equal(stamp(), undefined);
+  assert.doesNotMatch(card(), />200</);
+});
+
+test("checking, update and clean install are distinct, with competition blocked throughout", async () => {
+  const { renderGameActionsRegion, renderGameActivityRegion, renderGameIdentityRegion } = await import("../gui/renderer/components/game-panel.js");
+  const { competitionLabel } = await import("../gui/renderer/player-scores.js");
+  const data = player();
+  Object.assign(data.game, { id: "local", seasonName: "Temporada Test" });
+  data.membership = { status: "checking" };
+  data.readiness = { canPractice: true };
+  data.competitionAccess = { canPlayCompetition: false, reason: "membership-unknown" };
+  const state = { data, connectivity: { reachability: "connected" } };
+  assert.match(renderGameIdentityRegion(state), /Temporada Test · Semana 1/);
+  assert.equal(competitionLabel({ weekNumber: "Semana 2" }), "Semana 2");
+  assert.equal(competitionLabel({ seasonName: "Liga" }), "Liga");
+  assert.equal(competitionLabel({}), "");
+  assert.match(renderGameActionsRegion(state), /data-action="play"[^>]+disabled/);
+  assert.doesNotMatch(renderGameActivityRegion(state), /Comprobando participación|pack-error-panel/);
+  data.competitionAccess.reason = "pack-update-required";
+  assert.match(renderGameActionsRegion(state), /data-action="update-pack"[^>]*>[^]*?download/);
+  assert.doesNotMatch(renderGameActionsRegion(state), /data-action="play"/);
+  state.connectivity.reachability = "offline";
+  assert.match(renderGameActionsRegion(state), /data-action="update-pack"[^>]+disabled/);
+  data.game.requiresCleanInstall = true;
+  assert.doesNotMatch(renderGameActionsRegion(state), /data-action="update-pack"/);
+  assert.match(renderGameActivityRegion(state), /instalación limpia/);
+});
+
+test("a rejected v2 keeps local display metadata only, without escaping the pack or enabling v1", async t => {
+  const { loadPackFromDir } = require("../src/pack");
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), "hsl-preview-"));
+  t.after(() => fs.rm(dir, { recursive: true, force: true }));
+  const pack = path.join(dir, "pack");
+  const outside = path.join(dir, "outside");
+  await fs.mkdir(pack);
+  await fs.mkdir(outside);
+  await fs.writeFile(path.join(pack, "cover.png"), "local");
+  await fs.writeFile(path.join(outside, "icon.png"), "outside");
+  await fs.symlink(outside, path.join(pack, "external"), "junction");
+  await fs.writeFile(path.join(pack, "metadata.json"), JSON.stringify({
+    title: "Demostración", shortDescription: "Descripción", developer: "Estudio", year: 1985,
+    assets: { cover: "cover.png", icon: "external/icon.png", logo: "../outside/icon.png", hero: "https://example.test/a.jpg" },
+  }));
+  for (const packVersion of [2, 1]) {
+    await fs.writeFile(path.join(pack, "pack.json"), JSON.stringify({ packVersion, packId: "demo", rom: "invaders", weekId: "ignored" }));
+    const result = loadPackFromDir(pack);
+    assert.ok(result.errors.length);
+    assert.equal(result.pack.contract, null);
+    assert.equal(result.pack.weekId, undefined);
+    assert.equal(result.pack.rom, undefined);
+    if (packVersion === 1) assert.equal(result.pack.metadata, undefined);
+    else {
+      assert.equal(result.pack.metadata.title, "Demostración");
+      assert.equal(result.pack.metadata.shortDescription, "Descripción");
+      assert.deepEqual(Object.keys(result.pack.metadata.assets), ["cover"]);
+    }
+  }
 });

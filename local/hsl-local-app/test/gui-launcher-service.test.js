@@ -666,9 +666,8 @@ test("renderer pack library renders seasons, views, filters and empty states", a
   assert.equal(/:root:not\(\[data-theme="dark"\]\)|data-theme="light"[\s\S]*scrollbar/.test(styles), false);
   assert.match(styles, /\.library-control-button\[data-action="toggle-library-filters"\][\s\S]*background: var\(--surface-muted\)/);
   assert.match(styles, /\.library-control-button\.library-filter-toggle--open[\s\S]*var\(--circuit\)/);
-  assert.match(styles, /\.library-pack-grid--covers[\s\S]*repeat\(auto-fit, minmax\(156px, 178px\)\)/);
   assert.match(styles, /\.library-pack-grid--covers[\s\S]*repeat\(2, minmax\(0, 1fr\)\)/);
-  assert.match(styles, /@container \(max-width: 340px\)[\s\S]*\.library-pack-grid--covers[\s\S]*grid-template-columns: minmax\(0, 1fr\)/);
+  assert.doesNotMatch(styles, /\.library-pack-grid--covers\s*\{[^}]*grid-template-columns: (?:minmax|repeat\(auto)/);
   assert.match(styles, /@container \(max-width: 340px\)[\s\S]*\.library-view-button__label/);
   assert.match(styles, /@container \(max-width: 340px\)[\s\S]*\.library-view-button__icon[\s\S]*display: inline-grid/);
   assert.match(styles, /\.library-pack-grid--list/);
@@ -1103,7 +1102,8 @@ test("renderer product hierarchy includes connection, player actions, activity a
   assert.equal(/"Empresa"|"Tiempo"/.test(gamePanel), false);
   assert.match(gamePanel, /"Sin datos"/);
   assert.match(gamePanel, /renderIcon\("calendar"/);
-  assert.match(presentation, /"play", "Jugar", "play"/);
+  assert.match(presentation, /"play", checking \? "Comprobando…" : "Jugar"/);
+  assert.match(presentation, /"update-pack", "Actualizar", "download"/);
   assert.doesNotMatch(presentation, /"play", "Competición", "play"|Listo para competir/);
   assert.match(presentation, /"practice", "Práctica", "practice"/);
   assert.match(gamePanel, /<h2 title="\$\{escapeHtml\(game\.displayName\)\}"/);

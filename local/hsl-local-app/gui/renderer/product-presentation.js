@@ -477,7 +477,7 @@ export function deriveGameNotice(state) {
   const notice = (severity, title, description) => presentation("game", reason, severity, title, description);
   switch (reason) {
     case "pack-update-required":
-      return notice("warning", "Actualiza el pack para competir", "Descarga la última versión desde la web de la liga. Mientras tanto puedes practicar.");
+      return notice("warning", "Actualiza el pack para competir", "Puedes seguir jugando en Práctica con la versión instalada.");
     case "pack-provenance-unverified":
     case "local-integrity-unavailable":
     case "local-capture-unavailable":
@@ -497,9 +497,8 @@ export function deriveGameNotice(state) {
       if (state.connectivity?.reachability === "offline") {
         return notice("warning", "Sin conexión para competir", "Comprueba tu conexión. La práctica sigue disponible.");
       }
-      if (membership?.status === "checking") {
-        return notice("info", "Comprobando participación", "Puedes practicar mientras se comprueba tu acceso.");
-      }
+      // Keep short participation checks inside the existing, disabled Play tile.
+      if (membership?.status === "checking") return null;
       if (state.connectivity?.reachability !== "connected") {
         return notice("info", "Comprobando la competición", "Puedes practicar mientras se comprueba tu acceso.");
       }
@@ -522,6 +521,10 @@ export function derivePrimaryActions(state = {}) {
   if (busyReason) competitionReason = busyReason;
   else if (!game) competitionReason = "Selecciona un pack para competir.";
   else if (["duplicate", "invalid", "mame-unavailable"].includes(pack.status)) competitionReason = pack.description;
+  else if (game.requiresCleanInstall) competitionReason = pack.title;
+  else if (data.membership?.status === "checking" && (!access || access.reason === "membership-unknown" || access.canPlayCompetition)) {
+    competitionReason = "Comprobando participación";
+  }
   else if (access?.canPlayCompetition === false) {
     competitionReason = deriveGameNotice(state)?.title || "La competición no está disponible.";
   }
@@ -543,8 +546,16 @@ export function derivePrimaryActions(state = {}) {
 
   const rankingReason = busyReason || (ranking.available ? null : ranking.description);
 
+  const update = game && !game.requiresCleanInstall && access?.reason === "pack-update-required"
+    && !["duplicate", "invalid", "mame-unavailable"].includes(pack.status);
+  const updateReason = busyReason || (!game?.id ? "Vuelve a seleccionar el juego."
+    : state.connectivity?.reachability !== "connected" ? "Conéctate para actualizar el pack." : null);
+  const checking = competitionReason === "Comprobando participación";
+
   return {
-    competition: actionPresentation("play", "Jugar", "play", !competitionReason, competitionReason),
+    competition: update
+      ? actionPresentation("update-pack", "Actualizar", "download", !updateReason, updateReason)
+      : actionPresentation("play", checking ? "Comprobando…" : "Jugar", checking ? "refresh" : "play", !competitionReason, competitionReason),
     practice: actionPresentation("practice", "Práctica", "practice", !practiceReason, practiceReason),
     manual: actionPresentation("open-manual", "Manual", "manual", !manualReason, manualReason),
     ranking: actionPresentation("open-ranking", "Ranking", "ranking", !rankingReason, rankingReason),

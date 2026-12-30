@@ -68,6 +68,10 @@ export function filterPacks(packs, state) {
 }
 
 // Derive labels from the complete library so filtering never renumbers a season.
+function seasonOption(name) {
+  return name.trim().replace(/^Temporada\s+(?=\S)/i, "") || name;
+}
+
 function librarySeasons(packs) {
   const seasons = new Map();
   for (const { seasonId, seasonName } of packs) {
@@ -196,8 +200,10 @@ export function renderLibraryFilters(state, packs) {
           <span id="library-season-label">Temporada</span>
           <select data-library-season aria-labelledby="library-season-label">
             <option value="all" ${state.librarySeason === "all" ? "selected" : ""}>Todas</option>
-            ${[...seasons.entries()].map(([id, name]) => `<option value="${escapeHtml(id)}" ${state.librarySeason === id ? "selected" : ""}>${escapeHtml(name)}</option>`).join("")}
-            <option value="unseasoned" ${state.librarySeason === "unseasoned" ? "selected" : ""}>Sin temporada</option>
+            ${[...seasons.entries()].map(([id, name]) => `<option value="${escapeHtml(id)}" ${state.librarySeason === id ? "selected" : ""}>${escapeHtml(seasonOption(name))}</option>`).join("")}
+            ${packs.some(pack => !pack.seasonId)
+              ? `<option value="unseasoned" ${state.librarySeason === "unseasoned" ? "selected" : ""}>Ninguna</option>`
+              : ""}
           </select>
         </div>
       </div>

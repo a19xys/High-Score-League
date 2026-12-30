@@ -54,6 +54,7 @@ import { assetIdentityMatches, createAssetPreloader } from "./asset-preloader.js
 import { classifyStartupSnapshot, createStartupReadiness } from "./startup-readiness.js";
 import {
   deriveLiveAnnouncement,
+  derivePrimaryActions,
   shouldSurfaceAccountSwitchResult,
 } from "./product-presentation.js";
 import { createEphemeralLoginDraft } from "./login-draft.js";
@@ -222,6 +223,8 @@ function evaluateLauncherSnapshot(snapshot, options = {}) {
     patch: {
       ...(decision.accepted ? {
         data: nextData,
+        ...(current.librarySeason === "unseasoned" && nextData.library?.packs?.every(pack => pack.seasonId)
+          ? { librarySeason: "all" } : {}),
         ...invalidateStaleRankingFeedback(nextData),
         ...libraryPreferencesStatePatch(nextData, current, options.allowPreferenceHydration !== false),
         ...themeStatePatch(nextData),
@@ -2690,6 +2693,15 @@ function bindActions() {
 
     if (action === "diagnose") {
       runAction(action, "Creando diagn\u00f3stico", COPY.actions.diagnose, () => window.hslLauncher.diagnose());
+    }
+
+    if (action === "update-pack") {
+      // Selection revalidates the week and opens the existing import confirmation.
+      // Never pass an update click through the play preflight, even if the revision changed.
+      const state = store.getState();
+      if (derivePrimaryActions(state).competition.action === action && !button.disabled) {
+        activateLibraryPackWithPreload(state.data.game.id);
+      }
     }
 
     if (action === "play") {

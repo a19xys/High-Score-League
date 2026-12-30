@@ -30,15 +30,18 @@ function loadPack(packPath) {
   });
   const errors = contract.errors;
   if (errors.length || !contract.normalized) {
-    // Keep an ID for collision detection, never operational fields from a rejected file.
+    // A broken v2 can still have safe presentation metadata. Never recover
+    // operational fields from a rejected contract, including v1.
+    const preview = pack?.packVersion === 2 ? loadPackMetadata(packRoot) : null;
     return {
       loaded: true,
       code: contract.code || "invalid_pack",
-      errors, packPath, warnings: [],
+      errors, packPath, warnings: preview?.warnings || [],
       pack: {
         packId: typeof pack?.packId === "string" ? pack.packId : null,
         packVersion: typeof pack?.packVersion === "number" ? pack.packVersion : null,
         packPath, packRoot, errors, contract: null,
+        ...(preview ? { metadata: preview.metadata, metadataWarnings: preview.warnings } : {}),
       },
     };
   }
