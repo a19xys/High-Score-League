@@ -457,9 +457,15 @@ textarea {
     mask-image: linear-gradient(to right, rgba(0, 0, 0, 0.7), transparent 88%);
   }
 
+  /* Also define the edge on muted surfaces such as the league chat. */
   .profile-avatar-placeholder {
-    background-color: var(--avatar-placeholder-bg);
-    color: var(--avatar-placeholder-fg);
+    background: var(--avatar-placeholder-bg);
+    outline: 1px solid var(--border);
+    outline-offset: -1px;
+  }
+
+  .profile-avatar-placeholder > svg {
+    fill: var(--avatar-placeholder-fg);
   }
 
   .profile-avatar-glow {

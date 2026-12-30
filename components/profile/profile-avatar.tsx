@@ -49,7 +49,7 @@ export function ProfileAvatar({
       role={decorative ? undefined : "img"}
     >
       {showSilhouette ? (
-        <svg aria-hidden="true" className="h-4/5 w-4/5" fill="currentColor" viewBox="0 0 24 24">
+        <svg aria-hidden="true" className="h-4/5 w-4/5" viewBox="0 0 24 24">
           <circle cx="12" cy="6.5" r="5.25" />
           <path d="M3 19.5C3.9 15.4 7.6 13 12 13s8.1 2.4 9 6.5a2.5 2.5 0 0 1-2.45 3H5.45a2.5 2.5 0 0 1-2.45-3Z" />
         </svg>

@@ -177,11 +177,7 @@ function FormattedMessage({ content, isOwn }: { content: string; isOwn: boolean 
 
 function ExternalAvatar({ message }: { message: LeagueChatMessage }) {
   if (!message.author?.username) {
-    return (
-      <div className="mt-1 flex h-7 w-7 shrink-0 items-center justify-center rounded-full border text-[10px] font-black theme-border theme-surface theme-text">
-        ???
-      </div>
-    );
+    return <ProfileAvatar className="mt-1" decorative initials="" size="chat" />;
   }
 
   return (
@@ -845,7 +841,7 @@ export function LeagueChat({
                         {isOwn ? "YOU" : message.author.initials}
                       </PlayerHoverCard>
                     ) : (
-                      "???"
+                      "Jugador"
                     )}
                   </p>
                   <div

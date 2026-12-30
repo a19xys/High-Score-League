@@ -206,6 +206,21 @@ test("avatar uses an image or a single silhouette across valid, absent and faile
   assert.match(avatar, /alt=""/);
 });
 
+test("profile silhouettes keep the launcher palette, including chat messages without a profile", async () => {
+  const styles = await read("app", "globals.css");
+  const chat = await read("components", "league-chat.tsx");
+  const external = chat.slice(chat.indexOf("function ExternalAvatar"), chat.indexOf("function MaskIcon"));
+  assert.equal((external.match(/<ProfileAvatar\b/g) ?? []).length, 2);
+  assert.doesNotMatch(external, /\?\?\?|theme-surface/);
+  assert.match(styles, /:root\s*\{[^}]*--avatar-placeholder-bg: #e2e8f0;[^}]*--avatar-placeholder-fg: #000000;/);
+  for (const selector of [':root:not([data-theme="light"])', 'html[data-theme="dark"]']) {
+    const rule = styles.split(selector)[1].split("}")[0];
+    assert.match(rule, /--avatar-placeholder-bg: #0f172a;[^}]*--avatar-placeholder-fg: #ffffff;/);
+  }
+  assert.match(styles, /\.profile-avatar-placeholder\s*\{[^}]*background: var\(--avatar-placeholder-bg\)/);
+  assert.match(styles, /\.profile-avatar-placeholder > svg\s*\{[^}]*fill: var\(--avatar-placeholder-fg\)/);
+});
+
 test("avatar ring and public logo separate transform motion from visual shadow", async () => {
   const [styles, hero, landing] = await Promise.all([
     read("app", "globals.css"),
