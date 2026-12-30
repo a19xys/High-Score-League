@@ -25,6 +25,7 @@ async function test() {
     ['profile', player, { profile: 'old' }, 422],
     ['client', player, { client: '99.9.9' }, 422],
     ['previous', player, { client: '0.3.2', request: crypto.randomUUID() }, 201],
+    ['previous-033', player, { client: '0.3.3', request: crypto.randomUUID() }, 201],
     ['grant', player, {}, 201],
     ['retry', player, {}, 200],
   ]) {
